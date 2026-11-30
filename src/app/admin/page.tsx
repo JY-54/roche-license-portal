@@ -94,6 +94,20 @@ return '';
 }
 
 function parseStageDurations(raw: string): Record<string, string> {
+    function formatInputDate(raw?: string): string {
+        if (!raw) return '';
+        const str = String(raw).trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+        if (/^\d{4}-\d{2}-\d{2}T/.test(str)) return str.slice(0, 10);
+        const parsed = new Date(str);
+        if (!isNaN(parsed.getTime())) {
+          const yyyy = parsed.getFullYear();
+          const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+          const dd = String(parsed.getDate()).padStart(2, '0');
+          return `${yyyy}-${mm}-${dd}`;
+        }
+        return str;
+      }
 if (!raw) return {};
 try {
  const parsed = JSON.parse(raw);
@@ -522,15 +536,21 @@ return (
                  </div>
 
                  <div className="shrink-0">
-                   <button
-                     type="button"
-                     onClick={() => setEditingItem({ ...item })}
-                     className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl transition cursor-pointer"
-                   >
-                     <SlidersHorizontal className="w-3.5 h-3.5" />
-                     검수 · 단계변경 · 공개설정
-                   </button>
-                 </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingItem({
+                            ...item,
+                            request_date: formatInputDate(item.request_date),
+                            expected_date: formatInputDate(item.expected_date),
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl transition cursor-pointer"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5" />
+                        검수 · 단계변경 · 공개설정
+                      </button>
+                    </div>
                </div>
              </div>
            );
@@ -747,27 +767,39 @@ return (
            </div>
 
            {/* 3. 신청 내용 검수 및 자유 수정 */}
-           <div>
-             <h3 className="text-sm font-bold text-slate-900 mb-2">
-               신청 상세 정보 검수 · 수정 (시트 원본 반영)
-             </h3>
-             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
-               <div>
-                 <label className="block font-semibold text-slate-600 mb-1">신청 유형</label>
-                 <select
-                   value={editingItem.source_type}
-                   onChange={(e) =>
-                     setEditingItem({ ...editingItem, source_type: e.target.value })
-                   }
-                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                 >
-                   <option value="monday">1. 신규 신청 (먼데이)</option>
-                   <option value="sheets">1. 신규 신청 (직접입력)</option>
-                   <option value="change_request">2. 라이센스 정보변경</option>
-                   <option value="iris_upgrade">3. Cache → IRIS 업그레이드</option>
-                   <option value="cache_file_request">4. Cache 라이센스 파일요청</option>
-                 </select>
-               </div>
+          <div>
+            <h3 className="text-sm font-bold text-slate-900 mb-2">
+              신청 상세 정보 검수 · 수정 (시트 원본 반영)
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">신청일</label>
+                <input
+                  type="date"
+                  value={editingItem.request_date}
+                  onChange={(e) =>
+                    setEditingItem({ ...editingItem, request_date: e.target.value })
+                  }
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">신청 유형</label>
+                <select
+                  value={editingItem.source_type}
+                  onChange={(e) =>
+                    setEditingItem({ ...editingItem, source_type: e.target.value })
+                  }
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                >
+                  <option value="monday">1. 신규 신청 (먼데이)</option>
+                  <option value="sheets">1. 신규 신청 (직접입력)</option>
+                  <option value="change_request">2. 라이센스 정보변경</option>
+                  <option value="iris_upgrade">3. Cache → IRIS 업그레이드</option>
+                  <option value="cache_file_request">4. Cache 라이센스 파일요청</option>
+                </select>
+              </div>
 
                <div>
                  <label className="block font-semibold text-slate-600 mb-1">제품명</label>
