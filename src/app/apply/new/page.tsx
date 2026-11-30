@@ -212,7 +212,7 @@ export default function NewLicenseApplyPage() {
     setIsSubmitting(true);
 
     // [추가 2] 예상 수령일 자동 계산 (제품명 변수는 product, sourceType은 'monday' 또는 'sheets')
-    const currentSourceType = hasMondayInfo === 'yes' ? 'monday' : 'sheets';
+    const currentSourceType = hasMondayInfo === 'Yes' ? 'monday' : 'sheets';
     const { expectedDate } = calculateExpectedReceiptInfo({
       sourceType: currentSourceType,
       productName: product,
