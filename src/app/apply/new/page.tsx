@@ -140,16 +140,20 @@ export default function NewLicenseApplyPage() {
     if (item.productCode) setProductCode(item.productCode);
     if (item.subscriptionFee) setMonthlyFee(item.subscriptionFee);
 
-    // Monday_Pending T컬럼(Size) 자동 완성
-    if (product && PRODUCT_RULES[product].requiresSize && item.size) {
+    // 고객 변경 시 기존 Size 먼저 초기화 후, 새 고객의 Size가 있을 때만 자동 반영
+    setSize('');
+    setIsCustomSize(false);
+    if (product && PRODUCT_RULES[product].requiresSize && item.size && item.size.trim()) {
       const trimmedSize = item.size.trim();
       setSize(trimmedSize);
       const opts = PRODUCT_SIZE_OPTIONS[product] || [];
       setIsCustomSize(opts.length > 0 && !opts.includes(trimmedSize));
     }
 
-    if (product === 'nDP' && item.customerNameEn) {
-      setEnglishCustomerName(item.customerNameEn.replace(/[^a-zA-Z0-9\s]/g, ''));
+    if (product === 'nDP') {
+      setEnglishCustomerName(
+        item.customerNameEn ? item.customerNameEn.replace(/[^a-zA-Z0-9\s]/g, '') : ''
+      );
     }
   };
 

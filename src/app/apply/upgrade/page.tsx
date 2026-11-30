@@ -105,14 +105,13 @@ export default function IrisUpgradePage() {
     setCoreSn(row.coreSn);
     setCacheLicenseId(row.cacheLicenseId);
 
-    // nLO인 경우 시트의 Cores 값이 16 또는 32이면 자동 선택, 그 외에는 직접입력으로 세팅
-    if (product === 'nLO') {
-      const trimmedCores = (row.coresCount || '').trim();
+    // 고객 변경 시 기존 Server Cores 먼저 초기화 후, 새 고객의 Core 정보가 있을 때만 자동 반영
+    setServerCores('');
+    setIsCustomCores(false);
+    if (product === 'nLO' && row.coresCount && row.coresCount.trim()) {
+      const trimmedCores = row.coresCount.trim();
       setServerCores(trimmedCores);
-      setIsCustomCores(trimmedCores !== '' && !NLO_CORE_OPTIONS.includes(trimmedCores));
-    } else {
-      setServerCores('');
-      setIsCustomCores(false);
+      setIsCustomCores(!NLO_CORE_OPTIONS.includes(trimmedCores));
     }
 
     setSearchQuery(row.endCustomer);
