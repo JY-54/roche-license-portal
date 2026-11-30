@@ -83,7 +83,8 @@ export default function HomePage() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto w-full">
+    <main className="min-h-screen bg-slate-50 flex flex-col justify-between py-10 px-4">
+      <div className="max-w-2xl mx-auto w-full">
         {/* 상단 포털 배너 (아래 간격 mb-6 유지) */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 mb-6">
           <span className="inline-block px-3 py-1 bg-blue-50 text-blue-700 text-xs font-semibold rounded-full mb-3">
