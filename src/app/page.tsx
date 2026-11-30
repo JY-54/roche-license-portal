@@ -1,6 +1,6 @@
 'use client';
 
-import {fetchJsonp} from '@/lib/jsonp';
+import { fetchJsonp } from '@/lib/jsonp';
 import { useState } from 'react';
 import Link from 'next/link';
 import { REQUEST_TYPES, ADMIN_CHAT_URL, ALLOWED_EMAIL_DOMAINS } from '@/lib/constants';
@@ -107,6 +107,15 @@ export default function HomePage() {
           <p className="text-slate-600 mt-2 text-sm">
             원하시는 신청 유형을 선택해주세요. 안내에 따라 필수 정보만 입력하시면 담당자에게 자동 전달됩니다.
           </p>
+        </div>
+
+        <div className="mt-4 flex flex-wrap justify-center gap-3">
+          <Link
+            href="/status"
+            className="inline-flex items-center gap-2 px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold rounded-xl shadow-xs transition"
+          >
+            📊 실시간 라이센스 진행상황 현황판 보기
+          </Link>
         </div>
 
         <div className="space-y-3">
