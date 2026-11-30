@@ -83,11 +83,14 @@ function getSourceTypeBadge(sourceType?: string) {
   if (sourceType === 'iris_upgrade') {
     return { label: 'IRIS 업그레이드', color: 'bg-cyan-50 text-cyan-700 border-cyan-200' };
   }
+  if (sourceType === 'cache_file_request') {
+    return { label: 'Cache 파일 요청', color: 'bg-amber-50 text-amber-800 border-amber-200' };
+  }
   return { label: '신규 라이센스', color: 'bg-blue-50 text-blue-700 border-blue-200' };
 }
 
 function isCompletedStage(stage: string) {
-  return stage.includes('완료');
+  return stage.includes('완료') && stage !== '접수완료';
 }
 
 export default function PublicStatusBoardPage() {
@@ -397,7 +400,8 @@ export default function PublicStatusBoardPage() {
 
                           const expectedBizDaysText = formatExpectedBusinessDaysLabel(
                             customDurations[stageLabel],
-                            stageLabel
+                            stageLabel,
+                            item.source_type
                           );
 
                           return (

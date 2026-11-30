@@ -55,6 +55,9 @@ function getProcessStages(
   productName: string,
   smpRequired: string
 ): string[] {
+  if (sourceType === 'cache_file_request') {
+    return ['접수완료', '글로벌팀 메일문의중', '라이센스 수령완료'];
+  }
   if (sourceType === 'change_request') {
     if (smpRequired === 'No') {
       return ['신청접수', '글로벌팀 메일문의중', '변경완료'];
@@ -64,11 +67,9 @@ function getProcessStages(
     }
     return ['신청접수', 'SMP 변경중', '라이센스 생성중(글로벌팀)', '라이센스 수령완료'];
   }
-
   if (sourceType === 'iris_upgrade') {
     return ['신청접수', '글로벌팀 티켓문의중', '라이센스 수령완료'];
   }
-
   if (productName === 'nDP') {
     return ['신청접수', 'SMP 생성중', '글로벌팀 티켓문의중', '라이센스 수령완료'];
   }
@@ -78,11 +79,14 @@ function getProcessStages(
   return ['신청접수', 'SMP 생성중', '라이센스 생성중(글로벌팀)', '라이센스 수령완료'];
 }
 
-function getDefaultStageDuration(stageName: string): string {
-  if (stageName.includes('완료')) return '';
-  if (stageName === '신청접수') return '1일';
-  if (stageName.includes('SMP')) return '3일';
-  if (stageName.includes('글로벌')) return '7일';
+function getDefaultStageDuration(stageName: string, sourceType?: string): string {
+  if (stageName.includes('완료') && stageName !== '접수완료') return '';
+  if (stageName === '신청접수' || stageName === '접수완료') return '1영업일 예상';
+  if (stageName.includes('SMP')) return '3영업일 예상';
+  if (sourceType === 'cache_file_request' && stageName === '글로벌팀 메일문의중') {
+    return '4영업일 예상';
+  }
+  if (stageName.includes('글로벌')) return '7영업일 예상';
   return '';
 }
 
@@ -119,7 +123,7 @@ function getFormTypeLabel(sourceType: string): { label: string; isStatusTarget: 
     return { label: '3. IRIS 업그레이드', isStatusTarget: true };
   }
   if (sourceType === 'cache_file_request') {
-    return { label: '4. Cache 파일요청 (비대상)', isStatusTarget: false };
+    return { label: '4. Cache 파일요청', isStatusTarget: true };
   }
   return { label: '1. 신규 신청', isStatusTarget: true };
 }
@@ -430,7 +434,7 @@ export default function AdminPage() {
           <div className="mt-5 pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
             <div className="flex flex-wrap gap-1.5">
               {[
-                { key: 'target_only', label: '현황판 대상(1~3번)' },
+                { key: 'target_only', label: '현황판 대상(1~4번)' },
                 { key: 'all', label: '전체 접수내역' },
                 { key: 'private', label: '미승인(비공개)' },
                 { key: 'public', label: '승인완료(공개중)' },
@@ -684,13 +688,13 @@ export default function AdminPage() {
                       editingItem.product_name,
                       editingItem.smp_required || 'Yes'
                     )
-                      .filter((st) => !st.includes('완료'))
+                      .filter((st) => !st.includes('완료') || st === '접수완료')
                       .map((st) => {
                         const customMap = parseStageDurations(editingItem.stage_durations);
                         const currentVal =
                           customMap[st] !== undefined
                             ? customMap[st]
-                            : getDefaultStageDuration(st);
+                            : getDefaultStageDuration(st, editingItem.source_type);
                         return (
                           <div
                             key={st}
@@ -999,9 +1003,16 @@ export default function AdminPage() {
                     onChange={(e) => {
                       const nextType = e.target.value;
                       const stages = getProcessStages(nextType, newRecord.product_name, newRecord.smp_required);
+                      const autoBillingMap: Record<string, string> = {
+                        monday: '과금',
+                        change_request: '정보변경',
+                        iris_upgrade: 'IRIS업그레이드',
+                        cache_file_request: 'Cache 파일 요청',
+                      };
                       setNewRecord({
                         ...newRecord,
                         source_type: nextType,
+                        billing_type: autoBillingMap[nextType] ?? newRecord.billing_type,
                         progress_stage: stages[0],
                       });
                     }}
@@ -1010,6 +1021,7 @@ export default function AdminPage() {
                     <option value="monday">1. 신규 신청</option>
                     <option value="change_request">2. 정보변경</option>
                     <option value="iris_upgrade">3. Cache → IRIS 업그레이드</option>
+                    <option value="cache_file_request">4. Cache 라이센스 파일요청</option>
                   </select>
                 </div>
 
@@ -1065,7 +1077,7 @@ export default function AdminPage() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">과금 / 데모</label>
+                  <label className="block font-semibold text-slate-700 mb-1">과금 / 데모 (구분 배지)</label>
                   <select
                     value={newRecord.billing_type}
                     onChange={(e) => setNewRecord({ ...newRecord, billing_type: e.target.value })}
@@ -1075,6 +1087,8 @@ export default function AdminPage() {
                     <option value="데모">데모</option>
                     <option value="정보변경">정보변경</option>
                     <option value="IRIS업그레이드">IRIS업그레이드</option>
+                    <option value="Cache 파일 요청">Cache 파일 요청</option>
+                    <option value="">해당 없음 (배지 미표시)</option>
                   </select>
                 </div>
                 <div>

@@ -9,6 +9,8 @@ import {
   ADMIN_CHAT_URL,
 } from '@/lib/constants';
 import { fetchJsonp } from '@/lib/jsonp';
+import ExpectedReceiptBox from '@/components/ExpectedReceiptBox';
+import { calculateExpectedReceiptInfo } from '@/lib/schedule';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -51,6 +53,8 @@ export default function CurrentLicenseRequestPage() {
 
   // Cache 파일 요청 제출용 입력값
   const [comment, setComment] = useState('');
+  const [isUrgent, setIsUrgent] = useState(false);
+  const [desiredDate, setDesiredDate] = useState('');
   const [requesterEmail, setRequesterEmail] = useState('');
   const [emailError, setEmailError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -93,6 +97,8 @@ export default function CurrentLicenseRequestPage() {
     setSelectedRow(null);
     setStep('search');
     setComment('');
+    setIsUrgent(false);
+    setDesiredDate('');
     setEmailError('');
   };
 
@@ -103,7 +109,6 @@ export default function CurrentLicenseRequestPage() {
     setStep('search');
   };
 
-  // Cache 버전일 때 "Yes" 선택 -> 3번 폼(/apply/upgrade)으로 고객 정보와 함께 이동
   const handleGoToIrisUpgrade = () => {
     if (!product || !selectedRow) return;
     const params = new URLSearchParams({
@@ -116,7 +121,6 @@ export default function CurrentLicenseRequestPage() {
     router.push(`/apply/upgrade?${params.toString()}`);
   };
 
-  // Cache 버전일 때 "No, Cache 파일 요청을 저장하겠습니다" 제출
   const handleSubmitCacheRequest = async () => {
     if (!product || !selectedRow) return;
 
@@ -128,11 +132,21 @@ export default function CurrentLicenseRequestPage() {
       return;
     }
 
+    if (isUrgent && !desiredDate) {
+      setEmailError('긴급 건으로 체크하신 경우 희망 수령일을 선택해주세요.');
+      return;
+    }
+
     setEmailError('');
     setIsSubmitting(true);
 
     const todayDate = new Date().toISOString().slice(0, 10);
     const rule = PRODUCT_RULES[product];
+    const { expectedDate } = calculateExpectedReceiptInfo({
+      sourceType: 'cache_file_request',
+      productName: product,
+      baseDate: todayDate,
+    });
 
     const payload = {
       division: rule.division,
@@ -147,6 +161,9 @@ export default function CurrentLicenseRequestPage() {
       comment: comment.trim() || null,
       source_type: 'cache_file_request',
       requester_email: trimmedEmail,
+      expected_date: expectedDate,
+      is_urgent: isUrgent,
+      desired_date: isUrgent ? desiredDate : '',
     };
 
     try {
@@ -204,6 +221,8 @@ export default function CurrentLicenseRequestPage() {
                 setSearchQuery('');
                 setSelectedRow(null);
                 setComment('');
+                setIsUrgent(false);
+                setDesiredDate('');
                 setStep('search');
               }}
               className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition"
@@ -447,7 +466,7 @@ export default function CurrentLicenseRequestPage() {
                       </button>
                     </div>
 
-                    {/* No 선택 시 나타나는 Cache 파일 요청 접수 및 이메일 인증 폼 */}
+                    {/* No 선택 시 나타나는 Cache 파일 요청 접수, 예상 수령일 안내 및 긴급 신청 폼 */}
                     {step === 'cache_confirm' && (
                       <div className="mt-4 pt-4 border-t border-amber-200 bg-white rounded-xl p-4 space-y-4">
                         <h3 className="text-sm font-bold text-slate-900">
@@ -474,7 +493,10 @@ export default function CurrentLicenseRequestPage() {
                           <input
                             type="email"
                             value={requesterEmail}
-                            onChange={(e) => setRequesterEmail(e.target.value)}
+                            onChange={(e) => {
+                              setRequesterEmail(e.target.value);
+                              if (emailError) setEmailError('');
+                            }}
                             placeholder="name@roche.com"
                             className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
                           />
@@ -485,6 +507,16 @@ export default function CurrentLicenseRequestPage() {
                             </p>
                           )}
                         </div>
+
+                        {/* 예상 수령일(5영업일 반영) 및 긴급 건 체크 독립 박스 */}
+                        <ExpectedReceiptBox
+                          sourceType="cache_file_request"
+                          productName={product}
+                          isUrgent={isUrgent}
+                          onUrgentChange={setIsUrgent}
+                          desiredDate={desiredDate}
+                          onDesiredDateChange={setDesiredDate}
+                        />
 
                         <button
                           type="button"
