@@ -11,11 +11,11 @@ import {
   Calendar,
   Building2,
   Package,
-  Clock,
   CheckCircle2,
   Info,
   MessageCircle,
   Activity,
+  ChevronRight,
 } from 'lucide-react';
 
 interface PublicStatusItem {
@@ -40,6 +40,68 @@ interface PublicStatusItem {
   requester_email?: string;
   expected_date?: string;
   admin_public_note?: string;
+  smp_required?: string;
+}
+
+// 4가지 지정 컬러 팔레트
+const STEP_COLORS = [
+  { bg: '#BDE3FF', text: '#0F172A', border: '#93C5FD' }, // 1단계: 연하늘
+  { bg: '#1482FA', text: '#FFFFFF', border: '#1482FA' }, // 2단계: 밝은 파랑
+  { bg: '#0B41CD', text: '#FFFFFF', border: '#0B41CD' }, // 3단계: 진한 파랑
+  { bg: '#BC36F0', text: '#FFFFFF', border: '#BC36F0' }, // 4단계(최종완료): 보라
+];
+
+// 폼·제품·SMP 여부에 따른 전체 프로세스 단계 반환
+function getProcessStages(
+  sourceType?: string,
+  productName?: string,
+  smpRequired?: string
+): string[] {
+  if (sourceType === 'change_request') {
+    if (smpRequired === 'No') {
+      return ['신청접수', '글로벌팀 메일문의중', '변경완료'];
+    }
+    if (productName === 'nDP') {
+      return ['신청접수', 'SMP 변경신청중', '글로벌팀 티켓문의중', '라이센스 수령완료'];
+    }
+    return ['신청접수', 'SMP 변경신청중', '글로벌팀 업무중', '라이센스 수령완료'];
+  }
+
+  if (sourceType === 'iris_upgrade') {
+    return ['신청접수', '글로벌팀 티켓문의중', '라이센스 수령완료'];
+  }
+
+  if (productName === 'nDP') {
+    return ['신청접수', 'SMP 신청중', '글로벌팀 티켓문의중', '라이센스 수령완료'];
+  }
+  if (productName && ['nQP', 'nM', 'nA'].includes(productName)) {
+    return ['신청접수', 'SMP 신청중', '글로벌팀 업무중', 'REXIS 반영완료'];
+  }
+  return ['신청접수', 'SMP 신청중', '글로벌팀 업무중', '라이센스 수령완료'];
+}
+
+// Google Sheets의 긴 영문 Date 문자열(Mon Dec 14 2026...)을 YYYY-MM-DD로 깔끔하게 포맷팅
+function formatDisplayDate(raw?: string): string {
+  if (!raw) return '';
+  const str = String(raw).trim();
+  if (!str) return '';
+
+  // 이미 YYYY-MM-DD 형태인 경우
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+
+  // ISO 문자열인 경우 (예: 2026-12-14T00:00:00.000Z)
+  if (/^\d{4}-\d{2}-\d{2}T/.test(str)) return str.slice(0, 10);
+
+  // JavaScript Date 파싱 가능 문자열인 경우 (Mon Dec 14 2026 00:00:00 GMT+0900...)
+  const parsed = new Date(str);
+  if (!isNaN(parsed.getTime())) {
+    const yyyy = parsed.getFullYear();
+    const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+    const dd = String(parsed.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  }
+
+  return str;
 }
 
 function getSourceTypeBadge(sourceType?: string) {
@@ -155,7 +217,7 @@ export default function PublicStatusBoardPage() {
             </h1>
           </div>
           <p className="text-sm text-slate-600">
-            접수 및 검수가 완료된 라이센스 발급·변경 건의 현재 처리 단계와 예상 작업 완료일을 실시간으로 확인할 수 있습니다.
+            접수 및 검수가 완료된 라이센스 발급·변경 건의 전체 진행 단계와 예상 작업 완료일을 확인할 수 있습니다.
           </p>
 
           {/* 요약 카운트 바 */}
@@ -228,163 +290,227 @@ export default function PublicStatusBoardPage() {
             현재 표시할 진행상황 내역이 없습니다.
           </div>
         ) : (
-          <div className="space-y-3.5">
+          <div className="space-y-4">
             {filteredItems.map((item) => {
-              const completed = isCompletedStage(item.progress_stage || '');
               const typeBadge = getSourceTypeBadge(item.source_type);
+              const formattedExpectedDate = formatDisplayDate(item.expected_date);
+              const formattedRequestDate = formatDisplayDate(item.request_date);
+
+              // 해당 건의 전체 프로세스 단계 리스트
+              const stages = getProcessStages(
+                item.source_type,
+                item.product_name,
+                item.smp_required
+              );
+              const currentStageName = (item.progress_stage || stages[0]).trim();
+              const matchedIdx = stages.indexOf(currentStageName);
+              const activeIndex = matchedIdx !== -1 ? matchedIdx : 0;
+              const isCustomStage = matchedIdx === -1 && currentStageName !== '';
 
               return (
                 <div
                   key={item.id}
-                  className="bg-white rounded-2xl border border-slate-200 hover:border-blue-300 p-5 sm:p-6 shadow-2xs transition"
+                  className="bg-white rounded-2xl border border-slate-200 hover:border-blue-300 p-5 sm:p-6 shadow-2xs transition space-y-4"
                 >
-                  <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-                    {/* 왼쪽: 배지 및 병원/대리점/제품 정보 */}
-                    <div className="space-y-2 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {item.source_type !== undefined && (
+                  {/* ========================================================== */}
+                  {/* 1. 맨 위: 전체 진행 단계 프로그레스 바 + 예상 작업 완료일      */}
+                  {/* ========================================================== */}
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5 sm:p-4">
+                    <div className="flex-1">
+                      <div className="text-[11px] font-semibold text-slate-500 mb-2">
+                        진행 현황 단계
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                        {stages.map((stageLabel, idx) => {
+                          const isPassedOrCurrent = idx <= activeIndex;
+                          const isCurrent = idx === activeIndex;
+                          // 3단계 프로세스일 때 마지막 완료 단계는 4번째 컬러(#BC36F0)로 매핑
+                          const colorIdx =
+                            stages.length === 3 && idx === 2 ? 3 : Math.min(idx, STEP_COLORS.length - 1);
+                          const palette = STEP_COLORS[colorIdx];
+
+                          return (
+                            <div key={stageLabel} className="flex items-center gap-1.5 sm:gap-2">
+                              <span
+                                style={
+                                  isPassedOrCurrent
+                                    ? {
+                                        backgroundColor: palette.bg,
+                                        color: palette.text,
+                                        borderColor: palette.border,
+                                      }
+                                    : undefined
+                                }
+                                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                                  isPassedOrCurrent
+                                    ? isCurrent
+                                      ? 'ring-2 ring-offset-1 ring-slate-400 shadow-xs'
+                                      : 'opacity-95'
+                                    : 'bg-white text-slate-400 border-slate-200'
+                                }`}
+                              >
+                                {isPassedOrCurrent && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                                <span>{stageLabel}</span>
+                              </span>
+
+                              {idx < stages.length - 1 && (
+                                <ChevronRight
+                                  className={`w-4 h-4 shrink-0 ${
+                                    idx < activeIndex ? 'text-slate-600' : 'text-slate-300'
+                                  }`}
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
+
+                        {/* 관리자가 수동으로 입력한 커스텀 단계명인 경우 별도 강조 */}
+                        {isCustomStage && (
                           <span
-                            className={`px-2.5 py-0.5 rounded-md text-xs font-semibold border ${typeBadge.color}`}
+                            style={{
+                              backgroundColor: STEP_COLORS[1].bg,
+                              color: STEP_COLORS[1].text,
+                            }}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs"
                           >
-                            {typeBadge.label}
-                          </span>
-                        )}
-
-                        {item.division && (
-                          <span className="px-2.5 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-700">
-                            {item.division}
-                          </span>
-                        )}
-
-                        {item.product_name && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-slate-900 text-white">
-                            <Package className="w-3 h-3" />
-                            {item.product_name}
-                          </span>
-                        )}
-
-                        {item.billing_type && (
-                          <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                            {item.billing_type}
-                          </span>
-                        )}
-
-                        {item.request_date && (
-                          <span className="text-xs text-slate-400">
-                            신청일: {item.request_date}
+                            현재 상태: {currentStageName}
                           </span>
                         )}
                       </div>
+                    </div>
 
-                      {/* 병원명 및 대리점명 */}
-                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                        {item.customer_name && (
-                          <h2 className="text-lg font-bold text-slate-900 flex items-center gap-1.5">
-                            <Building2 className="w-4 h-4 text-slate-400 shrink-0" />
-                            {item.customer_name}
-                          </h2>
-                        )}
-                        {item.distributor_name && (
-                          <span className="text-sm text-slate-600">
-                            대리점: <strong className="font-semibold text-slate-800">{item.distributor_name}</strong>
-                          </span>
-                        )}
+                    {/* 예상 작업 완료일 */}
+                    <div className="lg:border-l lg:border-slate-200 lg:pl-4 shrink-0 flex items-center lg:flex-col lg:items-end justify-between pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-200">
+                      <span className="text-[11px] font-semibold text-slate-500">
+                        예상 작업 완료일
+                      </span>
+                      <div className="text-sm font-bold text-slate-900 mt-0.5 flex items-center gap-1.5">
+                        <Calendar className="w-4 h-4 text-blue-600" />
+                        <span>{formattedExpectedDate || '확인 중'}</span>
                       </div>
+                    </div>
+                  </div>
 
-                      {/* 관리자가 추가로 공개 체크한 선택 항목들 */}
-                      {(item.size ||
-                        item.sub_product_name ||
-                        item.english_customer_name ||
-                        item.product_code ||
-                        item.customer_code ||
-                        item.distributor_code ||
-                        item.monthly_fee ||
-                        item.requester_email) && (
-                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 bg-slate-50 px-3.5 py-2 rounded-xl border border-slate-100">
-                          {item.size && (
-                            <span>
-                              <b>Size/Cores:</b> {item.size}
-                            </span>
-                          )}
-                          {item.sub_product_name && (
-                            <span>
-                              <b>세부제품:</b> {item.sub_product_name}
-                            </span>
-                          )}
-                          {item.english_customer_name && (
-                            <span>
-                              <b>영문고객명:</b> {item.english_customer_name}
-                            </span>
-                          )}
-                          {item.product_code && (
-                            <span>
-                              <b>제품번호:</b> {item.product_code}
-                            </span>
-                          )}
-                          {item.customer_code && (
-                            <span>
-                              <b>고객번호/SN:</b> {item.customer_code}
-                            </span>
-                          )}
-                          {item.distributor_code && (
-                            <span>
-                              <b>대리점번호:</b> {item.distributor_code}
-                            </span>
-                          )}
-                          {item.monthly_fee && (
-                            <span>
-                              <b>상세내용:</b> {item.monthly_fee}
-                            </span>
-                          )}
-                          {item.requester_email && (
-                            <span>
-                              <b>신청자:</b> {item.requester_email}
-                            </span>
-                          )}
-                        </div>
+                  {/* ========================================================== */}
+                  {/* 2. 중간: 병원명, 대리점명, 코멘트(안내메모) 및 선택 공개항목  */}
+                  {/* ========================================================== */}
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                      {item.customer_name && (
+                        <h2 className="text-lg font-bold text-slate-900 flex items-center gap-1.5">
+                          <Building2 className="w-4 h-4 text-slate-400 shrink-0" />
+                          {item.customer_name}
+                        </h2>
                       )}
-
-                      {/* 관리자 공개 안내메모 */}
-                      {item.admin_public_note && (
-                        <div className="flex items-start gap-2 text-xs text-blue-900 bg-blue-50/80 border border-blue-200 px-3.5 py-2.5 rounded-xl">
-                          <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                          <span>{item.admin_public_note}</span>
-                        </div>
+                      {item.distributor_name && (
+                        <span className="text-sm text-slate-600">
+                          대리점:{' '}
+                          <strong className="font-semibold text-slate-800">
+                            {item.distributor_name}
+                          </strong>
+                        </span>
                       )}
                     </div>
 
-                    {/* 오른쪽: 현재 진행 단계 및 예상 작업 완료일 박스 */}
-                    <div className="md:w-56 shrink-0 flex flex-col justify-between bg-slate-50 border border-slate-200 rounded-xl p-4">
-                      <div>
-                        <span className="text-[11px] font-semibold text-slate-500 block mb-1">
-                          현재 진행 단계
-                        </span>
-                        <div
-                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${
-                            completed
-                              ? 'bg-emerald-600 text-white'
-                              : 'bg-blue-600 text-white'
-                          }`}
-                        >
-                          {completed ? (
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                          ) : (
-                            <Clock className="w-3.5 h-3.5" />
-                          )}
-                          {item.progress_stage || '신청접수'}
-                        </div>
+                    {/* 관리자가 추가로 공개 체크한 선택 항목들 */}
+                    {(item.size ||
+                      item.sub_product_name ||
+                      item.english_customer_name ||
+                      item.product_code ||
+                      item.customer_code ||
+                      item.distributor_code ||
+                      item.monthly_fee ||
+                      item.requester_email) && (
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 bg-slate-50 px-3.5 py-2 rounded-xl border border-slate-100">
+                        {item.size && (
+                          <span>
+                            <b>Size/Cores:</b> {item.size}
+                          </span>
+                        )}
+                        {item.sub_product_name && (
+                          <span>
+                            <b>세부제품:</b> {item.sub_product_name}
+                          </span>
+                        )}
+                        {item.english_customer_name && (
+                          <span>
+                            <b>영문고객명:</b> {item.english_customer_name}
+                          </span>
+                        )}
+                        {item.product_code && (
+                          <span>
+                            <b>제품번호:</b> {item.product_code}
+                          </span>
+                        )}
+                        {item.customer_code && (
+                          <span>
+                            <b>고객번호/SN:</b> {item.customer_code}
+                          </span>
+                        )}
+                        {item.distributor_code && (
+                          <span>
+                            <b>대리점번호:</b> {item.distributor_code}
+                          </span>
+                        )}
+                        {item.monthly_fee && (
+                          <span>
+                            <b>상세내용:</b> {item.monthly_fee}
+                          </span>
+                        )}
+                        {item.requester_email && (
+                          <span>
+                            <b>신청자:</b> {item.requester_email}
+                          </span>
+                        )}
                       </div>
+                    )}
 
-                      <div className="mt-3 pt-2.5 border-t border-slate-200">
-                        <span className="text-[11px] font-semibold text-slate-500 block">
-                          예상 작업 완료일
-                        </span>
-                        <div className="text-sm font-bold text-slate-900 mt-0.5 flex items-center gap-1.5">
-                          <Calendar className="w-3.5 h-3.5 text-slate-500" />
-                          {item.expected_date ? item.expected_date : '확인 중'}
-                        </div>
+                    {/* 관리자 공개 안내메모 (코멘트) */}
+                    {item.admin_public_note && (
+                      <div className="flex items-start gap-2 text-xs text-blue-900 bg-blue-50/80 border border-blue-200 px-3.5 py-2.5 rounded-xl">
+                        <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                        <span>{item.admin_public_note}</span>
                       </div>
-                    </div>
+                    )}
+                  </div>
+
+                  {/* ========================================================== */}
+                  {/* 3. 맨 아래: 신청유형 / 사업부 / 제품명 / 과금 / 신청일 배지   */}
+                  {/* ========================================================== */}
+                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
+                    {item.source_type !== undefined && (
+                      <span
+                        className={`px-2.5 py-0.5 rounded-md text-xs font-semibold border ${typeBadge.color}`}
+                      >
+                        {typeBadge.label}
+                      </span>
+                    )}
+
+                    {item.division && (
+                      <span className="px-2.5 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-700">
+                        {item.division}
+                      </span>
+                    )}
+
+                    {item.product_name && (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-slate-900 text-white">
+                        <Package className="w-3 h-3" />
+                        {item.product_name}
+                      </span>
+                    )}
+
+                    {item.billing_type && (
+                      <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                        {item.billing_type}
+                      </span>
+                    )}
+
+                    {formattedRequestDate && (
+                      <span className="text-xs text-slate-400 ml-auto">
+                        신청일: {formattedRequestDate}
+                      </span>
+                    )}
                   </div>
                 </div>
               );
