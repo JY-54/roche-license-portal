@@ -5,1076 +5,1141 @@ import Link from 'next/link';
 import { fetchJsonp } from '@/lib/jsonp';
 import { PRODUCTS, PRODUCT_RULES, ProductType } from '@/lib/constants';
 import {
-  Lock,
-  ShieldCheck,
-  Search,
-  RefreshCw,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-  Save,
-  Plus,
-  X,
-  ArrowLeft,
-  Calendar,
-  SlidersHorizontal,
+Lock,
+ShieldCheck,
+Search,
+RefreshCw,
+CheckCircle2,
+Eye,
+EyeOff,
+Save,
+Plus,
+X,
+ArrowLeft,
+Calendar,
+SlidersHorizontal,
 } from 'lucide-react';
 
 export interface AdminRequestItem {
-  rowNumber: number;
-  id: string;
-  created_at: string;
-  status: string;
-  division: string;
-  request_date: string;
-  billing_type: string;
-  product_name: string;
-  product_code: string;
-  distributor_code: string;
-  distributor_name: string;
-  customer_code: string;
-  customer_name: string;
-  monthly_fee: string;
-  size: string;
-  english_customer_name: string;
-  lab_id: string;
-  sub_product_name: string;
-  source_type: string;
-  requester_email: string;
-  is_public: boolean;
-  visible_fields: string;
-  progress_stage: string;
-  expected_date: string;
-  admin_public_note: string;
-  smp_required: string; // 'Yes' | 'No' | ''
+rowNumber: number;
+id: string;
+created_at: string;
+status: string;
+division: string;
+request_date: string;
+billing_type: string;
+product_name: string;
+product_code: string;
+distributor_code: string;
+distributor_name: string;
+customer_code: string;
+customer_name: string;
+monthly_fee: string;
+size: string;
+english_customer_name: string;
+lab_id: string;
+sub_product_name: string;
+source_type: string;
+requester_email: string;
+is_public: boolean;
+visible_fields: string;
+progress_stage: string;
+expected_date: string;
+admin_public_note: string;
+smp_required: string;
+stage_durations: string; // JSON 문자열 예: {"신청접수":"1일","SMP 생성중":"3일","라이센스 생성중(글로벌팀)":"7일"}
 }
 
-// 폼·제품·SMP 여부에 따른 표준 프로세스 단계 결정 함수
+// 폼·제품·SMP 여부에 따른 표준 프로세스 단계 (사용자 수정 문구 100% 유지)
 function getProcessStages(
-  sourceType: string,
-  productName: string,
-  smpRequired: string
+sourceType: string,
+productName: string,
+smpRequired: string
 ): string[] {
-  // 2. 변경 폼
-  if (sourceType === 'change_request') {
-    if (smpRequired === 'No') {
-      return ['신청접수', '글로벌팀 메일문의중', '변경완료'];
-    }
-    // 기본값 또는 Yes 선택 시
-    if (productName === 'nDP') {
-      return ['신청접수', 'SMP 변경신청중', '글로벌팀 티켓문의중', '라이센스 수령완료'];
-    }
-    return ['신청접수', 'SMP 변경신청중', '글로벌팀 업무중', '라이센스 수령완료'];
-  }
+// 2. 변경 폼
+if (sourceType === 'change_request') {
+ if (smpRequired === 'No') {
+   return ['신청접수', '글로벌팀 메일문의중', '변경완료'];
+ }
+ // 기본값 또는 Yes 선택 시
+ if (productName === 'nDP') {
+   return ['신청접수', 'SMP 변경중', '글로벌팀 티켓문의중', '라이센스 수령완료'];
+ }
+ return ['신청접수', 'SMP 변경중', '라이센스 생성중(글로벌팀)', '라이센스 수령완료'];
+}
 
-  // 3. Cache -> IRIS 업그레이드 폼
-  if (sourceType === 'iris_upgrade') {
-    return ['신청접수', '글로벌팀 티켓문의중', '라이센스 수령완료'];
-  }
+// 3. Cache -> IRIS 업그레이드 폼
+if (sourceType === 'iris_upgrade') {
+ return ['신청접수', '글로벌팀 티켓문의중', '라이센스 수령완료'];
+}
 
-  // 1. 신규 신청 폼 (또는 관리자 직접 등록 기본)
-  if (productName === 'nDP') {
-    return ['신청접수', 'SMP 신청중', '글로벌팀 티켓문의중', '라이센스 수령완료'];
-  }
-  if (['nQP', 'nM', 'nA'].includes(productName)) {
-    return ['신청접수', 'SMP 신청중', '글로벌팀 업무중', 'REXIS 반영완료'];
-  }
-  // nLO, nPO, nPLH
-  return ['신청접수', 'SMP 신청중', '글로벌팀 업무중', '라이센스 수령완료'];
+// 1. 신규 신청 폼 (또는 관리자 직접 등록 기본)
+if (productName === 'nDP') {
+ return ['신청접수', 'SMP 생성중', '글로벌팀 티켓문의중', '라이센스 수령완료'];
+}
+if (['nQP', 'nM', 'nA'].includes(productName)) {
+ return ['신청접수', 'SMP 생성중', '라이센스 생성중(글로벌팀)', 'REXIS 반영완료'];
+}
+// nLO, nPO, nPLH
+return ['신청접수', 'SMP 생성중', '라이센스 생성중(글로벌팀)', '라이센스 수령완료'];
+}
+
+// 단계별 기본 예상 소요기간 규칙
+function getDefaultStageDuration(stageName: string): string {
+if (stageName.includes('완료')) return '';
+if (stageName === '신청접수') return '1일';
+if (stageName.includes('SMP')) return '3일';
+if (stageName.includes('글로벌')) return '7일';
+return '';
+}
+
+function parseStageDurations(raw: string): Record<string, string> {
+if (!raw) return {};
+try {
+ const parsed = JSON.parse(raw);
+ return typeof parsed === 'object' && parsed !== null ? parsed : {};
+} catch {
+ return {};
+}
 }
 
 function getFormTypeLabel(sourceType: string): { label: string; isStatusTarget: boolean } {
-  if (sourceType === 'change_request') {
-    return { label: '2. 정보변경', isStatusTarget: true };
-  }
-  if (sourceType === 'iris_upgrade') {
-    return { label: '3. IRIS 업그레이드', isStatusTarget: true };
-  }
-  if (sourceType === 'cache_file_request') {
-    return { label: '4. Cache 파일요청 (비대상)', isStatusTarget: false };
-  }
-  return { label: '1. 신규 신청', isStatusTarget: true };
+if (sourceType === 'change_request') {
+ return { label: '2. 정보변경', isStatusTarget: true };
+}
+if (sourceType === 'iris_upgrade') {
+ return { label: '3. IRIS 업그레이드', isStatusTarget: true };
+}
+if (sourceType === 'cache_file_request') {
+ return { label: '4. Cache 파일요청 (비대상)', isStatusTarget: false };
+}
+return { label: '1. 신규 신청', isStatusTarget: true };
 }
 
-// 현황판에 선택적으로 공개할 수 있는 항목 정의
 const PUBLIC_FIELD_OPTIONS: { key: string; label: string; defaultChecked: boolean }[] = [
-  { key: 'request_date', label: '신청일', defaultChecked: true },
-  { key: 'source_type', label: '신청 유형 (신규/변경/IRIS)', defaultChecked: true },
-  { key: 'division', label: '사업부', defaultChecked: true },
-  { key: 'product_name', label: '제품명', defaultChecked: true },
-  { key: 'billing_type', label: '과금 / 데모', defaultChecked: true },
-  { key: 'customer_name', label: '병원명 (고객명)', defaultChecked: true },
-  { key: 'distributor_name', label: '대리점명', defaultChecked: true },
-  { key: 'expected_date', label: '예상 작업 완료일', defaultChecked: true },
-  { key: 'admin_public_note', label: '관리자 안내메모', defaultChecked: true },
-  { key: 'size', label: 'Size / Cores', defaultChecked: false },
-  { key: 'sub_product_name', label: '세부 제품명', defaultChecked: false },
-  { key: 'english_customer_name', label: '영문 고객명', defaultChecked: false },
-  { key: 'product_code', label: '제품번호 (민감)', defaultChecked: false },
-  { key: 'customer_code', label: '고객번호 / Core SN (민감)', defaultChecked: false },
-  { key: 'distributor_code', label: '대리점번호 (민감)', defaultChecked: false },
-  { key: 'monthly_fee', label: '월금액 / 상세요약 (민감)', defaultChecked: false },
-  { key: 'requester_email', label: '신청자 이메일 (민감)', defaultChecked: false },
+{ key: 'request_date', label: '신청일', defaultChecked: true },
+{ key: 'source_type', label: '신청 유형 (신규/변경/IRIS)', defaultChecked: true },
+{ key: 'division', label: '사업부', defaultChecked: true },
+{ key: 'product_name', label: '제품명', defaultChecked: true },
+{ key: 'billing_type', label: '과금 / 데모', defaultChecked: true },
+{ key: 'customer_name', label: '병원명 (고객명)', defaultChecked: true },
+{ key: 'distributor_name', label: '대리점명', defaultChecked: true },
+{ key: 'expected_date', label: '예상 작업 완료일', defaultChecked: true },
+{ key: 'admin_public_note', label: '관리자 안내메모', defaultChecked: true },
+{ key: 'size', label: 'Size / Cores', defaultChecked: false },
+{ key: 'sub_product_name', label: '세부 제품명', defaultChecked: false },
+{ key: 'english_customer_name', label: '영문 고객명', defaultChecked: false },
+{ key: 'product_code', label: '제품번호 (민감)', defaultChecked: false },
+{ key: 'customer_code', label: '고객번호 / Core SN (민감)', defaultChecked: false },
+{ key: 'distributor_code', label: '대리점번호 (민감)', defaultChecked: false },
+{ key: 'monthly_fee', label: '월금액 / 상세요약 (민감)', defaultChecked: false },
+{ key: 'requester_email', label: '신청자 이메일 (민감)', defaultChecked: false },
 ];
 
 export default function AdminPage() {
-  const [passwordInput, setPasswordInput] = useState('');
-  const [adminPw, setAdminPw] = useState('');
-  const [authError, setAuthError] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+const [passwordInput, setPasswordInput] = useState('');
+const [adminPw, setAdminPw] = useState('');
+const [authError, setAuthError] = useState('');
+const [isLoading, setIsLoading] = useState(false);
 
-  const [items, setItems] = useState<AdminRequestItem[]>([]);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [filterMode, setFilterMode] = useState<'all' | 'public' | 'private' | 'target_only'>('target_only');
+const [items, setItems] = useState<AdminRequestItem[]>([]);
+const [searchQuery, setSearchQuery] = useState('');
+const [filterMode, setFilterMode] = useState<'all' | 'public' | 'private' | 'target_only'>('target_only');
 
-  // 편집 중인 항목 모달 상태
-  const [editingItem, setEditingItem] = useState<AdminRequestItem | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
+const [editingItem, setEditingItem] = useState<AdminRequestItem | null>(null);
+const [isSaving, setIsSaving] = useState(false);
 
-  // 예외 건 직접 추가 모달 상태
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [newRecord, setNewRecord] = useState({
-    source_type: 'monday',
-    product_name: 'nLO' as ProductType,
-    billing_type: '과금',
-    request_date: new Date().toISOString().split('T')[0],
-    customer_name: '',
-    customer_code: '',
-    distributor_name: '',
-    distributor_code: '',
-    product_code: '09523260001',
-    size: '',
-    monthly_fee: '',
-    smp_required: 'Yes',
-    progress_stage: '신청접수',
-    expected_date: '',
-    admin_public_note: '',
-    is_public: true,
-  });
+const [isCreateOpen, setIsCreateOpen] = useState(false);
+const [newRecord, setNewRecord] = useState({
+ source_type: 'monday',
+ product_name: 'nLO' as ProductType,
+ billing_type: '과금',
+ request_date: new Date().toISOString().split('T')[0],
+ customer_name: '',
+ customer_code: '',
+ distributor_name: '',
+ distributor_code: '',
+ product_code: '09523260001',
+ size: '',
+ monthly_fee: '',
+ smp_required: 'Yes',
+ progress_stage: '신청접수',
+ expected_date: '',
+ admin_public_note: '',
+ stage_durations: '',
+ is_public: true,
+});
 
-  const loadAdminItems = async (pwToUse: string) => {
-    const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
-    const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
-    if (!url) {
-      setAuthError('Apps Script URL 환경변수가 설정되지 않았습니다.');
-      return;
-    }
+const loadAdminItems = async (pwToUse: string) => {
+ const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
+ const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
+ if (!url) {
+   setAuthError('Apps Script URL 환경변수가 설정되지 않았습니다.');
+   return;
+ }
 
-    setIsLoading(true);
-    setAuthError('');
-    try {
-      const res = await fetchJsonp<{ items?: AdminRequestItem[]; error?: string }>(
-        `${url}?type=admin_list&token=${token}&admin_pw=${encodeURIComponent(pwToUse)}`
-      );
-      if (res.error) {
-        setAuthError(res.error);
-        setAdminPw('');
-      } else {
-        setAdminPw(pwToUse);
-        setItems(res.items || []);
-      }
-    } catch {
-      setAuthError('서버 통신 중 오류가 발생했습니다.');
-    } finally {
-      setIsLoading(false);
-    }
-  };
+ setIsLoading(true);
+ setAuthError('');
+ try {
+   const res = await fetchJsonp<{ items?: AdminRequestItem[]; error?: string }>(
+     `${url}?type=admin_list&token=${token}&admin_pw=${encodeURIComponent(pwToUse)}`
+   );
+   if (res.error) {
+     setAuthError(res.error);
+     setAdminPw('');
+   } else {
+     setAdminPw(pwToUse);
+     setItems(res.items || []);
+   }
+ } catch {
+   setAuthError('서버 통신 중 오류가 발생했습니다.');
+ } finally {
+   setIsLoading(false);
+ }
+};
 
-  const handleLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!passwordInput.trim()) {
-      setAuthError('관리자 비밀번호를 입력해주세요.');
-      return;
-    }
-    loadAdminItems(passwordInput.trim());
-  };
+const handleLogin = (e: React.FormEvent) => {
+ e.preventDefault();
+ if (!passwordInput.trim()) {
+   setAuthError('관리자 비밀번호를 입력해주세요.');
+   return;
+ }
+ loadAdminItems(passwordInput.trim());
+};
 
-  const filteredItems = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return items.filter((item) => {
-      const formMeta = getFormTypeLabel(item.source_type);
-      if (filterMode === 'target_only' && !formMeta.isStatusTarget) return false;
-      if (filterMode === 'public' && !item.is_public) return false;
-      if (filterMode === 'private' && item.is_public) return false;
+const filteredItems = useMemo(() => {
+ const q = searchQuery.trim().toLowerCase();
+ return items.filter((item) => {
+   const formMeta = getFormTypeLabel(item.source_type);
+   if (filterMode === 'target_only' && !formMeta.isStatusTarget) return false;
+   if (filterMode === 'public' && !item.is_public) return false;
+   if (filterMode === 'private' && item.is_public) return false;
 
-      if (!q) return true;
-      return (
-        item.customer_name.toLowerCase().includes(q) ||
-        item.distributor_name.toLowerCase().includes(q) ||
-        item.product_name.toLowerCase().includes(q) ||
-        item.id.toLowerCase().includes(q) ||
-        item.requester_email.toLowerCase().includes(q)
-      );
-    });
-  }, [items, searchQuery, filterMode]);
+   if (!q) return true;
+   return (
+     item.customer_name.toLowerCase().includes(q) ||
+     item.distributor_name.toLowerCase().includes(q) ||
+     item.product_name.toLowerCase().includes(q) ||
+     item.id.toLowerCase().includes(q) ||
+     item.requester_email.toLowerCase().includes(q)
+   );
+ });
+}, [items, searchQuery, filterMode]);
 
-  const handleSaveEdit = async () => {
-    if (!editingItem) return;
-    const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
-    const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
-    if (!url) return;
+const handleSaveEdit = async () => {
+ if (!editingItem) return;
+ const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
+ const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
+ if (!url) return;
 
-    setIsSaving(true);
-    try {
-      const payload = {
-        ...editingItem,
-        status: editingItem.is_public ? 'approved' : 'pending',
-      };
-      const encoded = encodeURIComponent(JSON.stringify(payload));
-      const res = await fetchJsonp<{ success?: boolean; error?: string }>(
-        `${url}?type=admin_update&token=${token}&admin_pw=${encodeURIComponent(adminPw)}&data=${encoded}`
-      );
-      if (!res.success) {
-        alert(res.error || '저장 중 오류가 발생했습니다.');
-      } else {
-        setItems((prev) =>
-          prev.map((it) => (it.id === editingItem.id ? { ...payload } : it))
-        );
-        setEditingItem(null);
-      }
-    } catch {
-      alert('네트워크 오류가 발생했습니다.');
-    } finally {
-      setIsSaving(false);
-    }
-  };
+ setIsSaving(true);
+ try {
+   const payload = {
+     ...editingItem,
+     status: editingItem.is_public ? 'approved' : 'pending',
+   };
+   const encoded = encodeURIComponent(JSON.stringify(payload));
+   const res = await fetchJsonp<{ success?: boolean; error?: string }>(
+     `${url}?type=admin_update&token=${token}&admin_pw=${encodeURIComponent(adminPw)}&data=${encoded}`
+   );
+   if (!res.success) {
+     alert(res.error || '저장 중 오류가 발생했습니다.');
+   } else {
+     setItems((prev) =>
+       prev.map((it) => (it.id === editingItem.id ? { ...payload } : it))
+     );
+     setEditingItem(null);
+   }
+ } catch {
+   alert('네트워크 오류가 발생했습니다.');
+ } finally {
+   setIsSaving(false);
+ }
+};
 
-  const handleCreateRecord = async () => {
-    if (!newRecord.customer_name.trim()) {
-      alert('병원명(고객명)은 필수입니다.');
-      return;
-    }
-    const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
-    const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
-    if (!url) return;
+const handleCreateRecord = async () => {
+ if (!newRecord.customer_name.trim()) {
+   alert('병원명(고객명)은 필수입니다.');
+   return;
+ }
+ const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
+ const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
+ if (!url) return;
 
-    setIsSaving(true);
-    try {
-      const division = PRODUCT_RULES[newRecord.product_name]?.division || 'Core Lab';
-      const payload = {
-        ...newRecord,
-        division,
-      };
-      const encoded = encodeURIComponent(JSON.stringify(payload));
-      const res = await fetchJsonp<{ success?: boolean; error?: string }>(
-        `${url}?type=admin_create&token=${token}&admin_pw=${encodeURIComponent(adminPw)}&data=${encoded}`
-      );
-      if (!res.success) {
-        alert(res.error || '등록 중 오류가 발생했습니다.');
-      } else {
-        setIsCreateOpen(false);
-        await loadAdminItems(adminPw);
-      }
-    } catch {
-      alert('네트워크 오류가 발생했습니다.');
-    } finally {
-      setIsSaving(false);
-    }
-  };
+ setIsSaving(true);
+ try {
+   const division = PRODUCT_RULES[newRecord.product_name]?.division || 'Core Lab';
+   const payload = {
+     ...newRecord,
+     division,
+   };
+   const encoded = encodeURIComponent(JSON.stringify(payload));
+   const res = await fetchJsonp<{ success?: boolean; error?: string }>(
+     `${url}?type=admin_create&token=${token}&admin_pw=${encodeURIComponent(adminPw)}&data=${encoded}`
+   );
+   if (!res.success) {
+     alert(res.error || '등록 중 오류가 발생했습니다.');
+   } else {
+     setIsCreateOpen(false);
+     await loadAdminItems(adminPw);
+   }
+ } catch {
+   alert('네트워크 오류가 발생했습니다.');
+ } finally {
+   setIsSaving(false);
+ }
+};
 
-  const toggleVisibleField = (fieldKey: string) => {
-    if (!editingItem) return;
-    const currentSet = new Set(
-      editingItem.visible_fields
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean)
-    );
-    if (currentSet.has(fieldKey)) {
-      currentSet.delete(fieldKey);
-    } else {
-      currentSet.add(fieldKey);
-    }
-    // progress_stage는 항상 포함
-    currentSet.add('progress_stage');
-    setEditingItem({
-      ...editingItem,
-      visible_fields: Array.from(currentSet).join(','),
-    });
-  };
+const toggleVisibleField = (fieldKey: string) => {
+ if (!editingItem) return;
+ const currentSet = new Set(
+   editingItem.visible_fields
+     .split(',')
+     .map((s) => s.trim())
+     .filter(Boolean)
+ );
+ if (currentSet.has(fieldKey)) {
+   currentSet.delete(fieldKey);
+ } else {
+   currentSet.add(fieldKey);
+ }
+ currentSet.add('progress_stage');
+ setEditingItem({
+   ...editingItem,
+   visible_fields: Array.from(currentSet).join(','),
+ });
+};
 
-  // 로그인 전 잠금 화면
-  if (!adminPw) {
-    return (
-      <main className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-2xl shadow-xl p-8">
-          <Link
-            href="/"
-            className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 mb-6"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" /> 메인 포털로 돌아가기
-          </Link>
+// 단계별 소요기간 개별 수정 핸들러
+const handleUpdateStageDuration = (stageName: string, newVal: string) => {
+ if (!editingItem) return;
+ const currentMap = parseStageDurations(editingItem.stage_durations);
+ currentMap[stageName] = newVal;
+ setEditingItem({
+   ...editingItem,
+   stage_durations: JSON.stringify(currentMap),
+ });
+};
 
-          <div className="w-12 h-12 rounded-xl bg-slate-900 text-white flex items-center justify-center mb-4">
-            <Lock className="w-6 h-6" />
-          </div>
-          <h1 className="text-2xl font-bold text-slate-900">관리자 전용 페이지</h1>
-          <p className="text-sm text-slate-600 mt-1 mb-6">
-            신청 내역 검수, 진행 단계 업데이트 및 현황판 공개 승인을 위해 관리자 비밀번호를 입력하세요.
-          </p>
+if (!adminPw) {
+ return (
+   <main className="min-h-screen bg-slate-900 flex items-center justify-center p-4">
+     <div className="max-w-md w-full bg-white rounded-2xl shadow-xl p-8">
+       <Link
+         href="/"
+         className="inline-flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800 mb-6"
+       >
+         <ArrowLeft className="w-3.5 h-3.5" /> 메인 포털로 돌아가기
+       </Link>
 
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                관리자 비밀번호
-              </label>
-              <input
-                type="password"
-                value={passwordInput}
-                onChange={(e) => setPasswordInput(e.target.value)}
-                placeholder="비밀번호 입력"
-                autoFocus
-                className="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-slate-900"
-              />
-            </div>
+       <div className="w-12 h-12 rounded-xl bg-slate-900 text-white flex items-center justify-center mb-4">
+         <Lock className="w-6 h-6" />
+       </div>
+       <h1 className="text-2xl font-bold text-slate-900">관리자 전용 페이지</h1>
+       <p className="text-sm text-slate-600 mt-1 mb-6">
+         신청 내역 검수, 진행 단계 업데이트 및 현황판 공개 승인을 위해 관리자 비밀번호를 입력하세요.
+       </p>
 
-            {authError && (
-              <p className="text-xs font-semibold text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-lg">
-                {authError}
-              </p>
-            )}
+       <form onSubmit={handleLogin} className="space-y-4">
+         <div>
+           <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+             관리자 비밀번호
+           </label>
+           <input
+             type="password"
+             value={passwordInput}
+             onChange={(e) => setPasswordInput(e.target.value)}
+             placeholder="비밀번호 입력"
+             autoFocus
+             className="w-full px-4 py-3 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-slate-900"
+           />
+         </div>
 
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="w-full py-3 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white font-semibold rounded-xl transition cursor-pointer"
-            >
-              {isLoading ? '인증 확인 중...' : '관리자 로그인'}
-            </button>
-          </form>
-        </div>
-      </main>
-    );
-  }
+         {authError && (
+           <p className="text-xs font-semibold text-red-600 bg-red-50 border border-red-200 px-3 py-2 rounded-lg">
+             {authError}
+           </p>
+         )}
 
-  return (
-    <main className="min-h-screen bg-slate-100 py-8 px-4">
-      <div className="max-w-6xl mx-auto">
-        {/* 상단 헤더 */}
-        <div className="bg-white rounded-2xl shadow-xs border border-slate-200 p-6 mb-6">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-6 h-6 text-blue-600" />
-                <h1 className="text-2xl font-bold text-slate-900">
-                  라이센스 신청 관리 및 현황판 승인 콘솔
-                </h1>
-              </div>
-              <p className="text-xs text-slate-500 mt-1">
-                접수된 신청 건을 검수·수정한 뒤 <strong>현황판 공개 승인</strong>을 켜면 직원용 진행상황 현황판에 게시됩니다.
-              </p>
-            </div>
+         <button
+           type="submit"
+           disabled={isLoading}
+           className="w-full py-3 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white font-semibold rounded-xl transition cursor-pointer"
+         >
+           {isLoading ? '인증 확인 중...' : '관리자 로그인'}
+         </button>
+       </form>
+     </div>
+   </main>
+ );
+}
 
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsCreateOpen(true)}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl shadow-xs transition cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                새 현황 직접 추가 (예외건)
-              </button>
-              <button
-                type="button"
-                onClick={() => loadAdminItems(adminPw)}
-                disabled={isLoading}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition cursor-pointer"
-              >
-                <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-                새로고침
-              </button>
-              <Link
-                href="/"
-                className="px-3.5 py-2.5 border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-medium rounded-xl"
-              >
-                메인으로
-              </Link>
-            </div>
-          </div>
+return (
+ <main className="min-h-screen bg-slate-100 py-8 px-4">
+   <div className="max-w-6xl mx-auto">
+     {/* 상단 헤더 */}
+     <div className="bg-white rounded-2xl shadow-xs border border-slate-200 p-6 mb-6">
+       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+         <div>
+           <div className="flex items-center gap-2">
+             <ShieldCheck className="w-6 h-6 text-blue-600" />
+             <h1 className="text-2xl font-bold text-slate-900">
+               라이센스 신청 관리 및 현황판 승인 콘솔
+             </h1>
+           </div>
+           <p className="text-xs text-slate-500 mt-1">
+             접수된 신청 건을 검수·수정한 뒤 <strong>현황판 공개 승인</strong>을 켜면 직원용 진행상황 현황판에 게시됩니다.
+           </p>
+         </div>
 
-          {/* 필터 및 검색바 */}
-          <div className="mt-5 pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-1.5">
-              {[
-                { key: 'target_only', label: '현황판 대상(1~3번)' },
-                { key: 'all', label: '전체 접수내역' },
-                { key: 'private', label: '미승인(비공개)' },
-                { key: 'public', label: '승인완료(공개중)' },
-              ].map((tab) => (
-                <button
-                  key={tab.key}
-                  type="button"
-                  onClick={() => setFilterMode(tab.key as typeof filterMode)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
-                    filterMode === tab.key
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
+         <div className="flex flex-wrap items-center gap-2">
+           <button
+             type="button"
+             onClick={() => setIsCreateOpen(true)}
+             className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl shadow-xs transition cursor-pointer"
+           >
+             <Plus className="w-4 h-4" />
+             새 현황 직접 추가 (예외건)
+           </button>
+           <button
+             type="button"
+             onClick={() => loadAdminItems(adminPw)}
+             disabled={isLoading}
+             className="inline-flex items-center gap-1.5 px-3.5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition cursor-pointer"
+           >
+             <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+             새로고침
+           </button>
+           <Link
+             href="/"
+             className="px-3.5 py-2.5 border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-medium rounded-xl"
+           >
+             메인으로
+           </Link>
+         </div>
+       </div>
 
-            <div className="relative sm:w-72">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="병원명, 대리점, 제품, 신청번호 검색"
-                className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-            </div>
-          </div>
-        </div>
+       {/* 필터 및 검색바 */}
+       <div className="mt-5 pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+         <div className="flex flex-wrap gap-1.5">
+           {[
+             { key: 'target_only', label: '현황판 대상(1~3번)' },
+             { key: 'all', label: '전체 접수내역' },
+             { key: 'private', label: '미승인(비공개)' },
+             { key: 'public', label: '승인완료(공개중)' },
+           ].map((tab) => (
+             <button
+               key={tab.key}
+               type="button"
+               onClick={() => setFilterMode(tab.key as typeof filterMode)}
+               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                 filterMode === tab.key
+                   ? 'bg-slate-900 text-white'
+                   : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+               }`}
+             >
+               {tab.label}
+             </button>
+           ))}
+         </div>
 
-        {/* 신청 목록 테이블/카드 */}
-        <div className="space-y-3">
-          {filteredItems.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-sm text-slate-500">
-              조건에 해당하는 신청 내역이 없습니다.
-            </div>
-          ) : (
-            filteredItems.map((item) => {
-              const formMeta = getFormTypeLabel(item.source_type);
-              return (
-                <div
-                  key={item.id}
-                  className={`bg-white rounded-2xl border p-5 transition shadow-2xs ${
-                    item.is_public ? 'border-emerald-300' : 'border-slate-200'
-                  }`}
-                >
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div className="space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                            item.is_public
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-slate-200 text-slate-700'
-                          }`}
-                        >
-                          {item.is_public ? (
-                            <>
-                              <Eye className="w-3 h-3" /> 현황판 공개중
-                            </>
-                          ) : (
-                            <>
-                              <EyeOff className="w-3 h-3" /> 비공개 (검토대기)
-                            </>
-                          )}
-                        </span>
+         <div className="relative sm:w-72">
+           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+           <input
+             type="text"
+             value={searchQuery}
+             onChange={(e) => setSearchQuery(e.target.value)}
+             placeholder="병원명, 대리점, 제품, 신청번호 검색"
+             className="w-full pl-9 pr-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+           />
+         </div>
+       </div>
+     </div>
 
-                        <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-blue-50 text-blue-700">
-                          {formMeta.label}
-                        </span>
+     {/* 신청 목록 */}
+     <div className="space-y-3">
+       {filteredItems.length === 0 ? (
+         <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-sm text-slate-500">
+           조건에 해당하는 신청 내역이 없습니다.
+         </div>
+       ) : (
+         filteredItems.map((item) => {
+           const formMeta = getFormTypeLabel(item.source_type);
+           return (
+             <div
+               key={item.id}
+               className={`bg-white rounded-2xl border p-5 transition shadow-2xs ${
+                 item.is_public ? 'border-emerald-300' : 'border-slate-200'
+               }`}
+             >
+               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                 <div className="space-y-1.5">
+                   <div className="flex flex-wrap items-center gap-2">
+                     <span
+                       className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                         item.is_public
+                           ? 'bg-emerald-100 text-emerald-800'
+                           : 'bg-slate-200 text-slate-700'
+                       }`}
+                     >
+                       {item.is_public ? (
+                         <>
+                           <Eye className="w-3 h-3" /> 현황판 공개중
+                         </>
+                       ) : (
+                         <>
+                           <EyeOff className="w-3 h-3" /> 비공개 (검토대기)
+                         </>
+                       )}
+                     </span>
 
-                        <span className="px-2.5 py-0.5 rounded-md text-xs font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
-                          현재 단계: {item.progress_stage || '신청접수'}
-                        </span>
+                     <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-blue-50 text-blue-700">
+                       {formMeta.label}
+                     </span>
 
-                        {item.expected_date && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
-                            <Calendar className="w-3 h-3" /> 예상완료: {item.expected_date}
-                          </span>
-                        )}
-                      </div>
+                     <span className="px-2.5 py-0.5 rounded-md text-xs font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+                       현재 단계: {item.progress_stage || '신청접수'}
+                     </span>
 
-                      <div className="text-base font-bold text-slate-900">
-                        [{item.product_name}] {item.customer_name || '(고객명 미기재)'}{' '}
-                        <span className="text-xs font-normal text-slate-500">
-                          · 대리점: {item.distributor_name || '-'} · 신청일: {item.request_date}
-                        </span>
-                      </div>
+                     {item.expected_date && (
+                       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
+                         <Calendar className="w-3 h-3" /> 예상완료: {item.expected_date}
+                       </span>
+                     )}
+                   </div>
 
-                      <div className="text-xs text-slate-500">
-                        신청번호: {item.id} · 신청자: {item.requester_email || '-'}
-                        {item.monthly_fee ? ` · 상세: ${item.monthly_fee}` : ''}
-                      </div>
-                    </div>
+                   <div className="text-base font-bold text-slate-900">
+                     [{item.product_name}] {item.customer_name || '(고객명 미기재)'}{' '}
+                     <span className="text-xs font-normal text-slate-500">
+                       · 대리점: {item.distributor_name || '-'} · 신청일: {item.request_date}
+                     </span>
+                   </div>
 
-                    <div className="shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setEditingItem({ ...item })}
-                        className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl transition cursor-pointer"
-                      >
-                        <SlidersHorizontal className="w-3.5 h-3.5" />
-                        검수 · 단계변경 · 공개설정
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
+                   <div className="text-xs text-slate-500">
+                     신청번호: {item.id} · 신청자: {item.requester_email || '-'}
+                     {item.monthly_fee ? ` · 상세: ${item.monthly_fee}` : ''}
+                   </div>
+                 </div>
 
-      {/* ===================================================================== */}
-      {/* 모달 1: 신청 건 검수, 수정, 진행단계 변경 및 현황판 공개 통제 모달      */}
-      {/* ===================================================================== */}
-      {editingItem && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-200 p-6 sm:p-8">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-4 mb-5">
-              <div>
-                <span className="text-xs font-semibold text-blue-600">
-                  {getFormTypeLabel(editingItem.source_type).label} · {editingItem.id}
-                </span>
-                <h2 className="text-xl font-bold text-slate-900">
-                  신청 내용 검수 및 진행상황 관리
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingItem(null)}
-                className="p-2 text-slate-400 hover:text-slate-700 rounded-lg"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+                 <div className="shrink-0">
+                   <button
+                     type="button"
+                     onClick={() => setEditingItem({ ...item })}
+                     className="inline-flex items-center gap-1.5 px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold rounded-xl transition cursor-pointer"
+                   >
+                     <SlidersHorizontal className="w-3.5 h-3.5" />
+                     검수 · 단계변경 · 공개설정
+                   </button>
+                 </div>
+               </div>
+             </div>
+           );
+         })
+       )}
+     </div>
+   </div>
 
-            <div className="space-y-6">
-              {/* 1. 현황판 공개 승인 스위치 */}
-              <div
-                className={`p-4 rounded-xl border-2 flex items-center justify-between gap-4 ${
-                  editingItem.is_public
-                    ? 'bg-emerald-50/70 border-emerald-500'
-                    : 'bg-slate-50 border-slate-300'
-                }`}
-              >
-                <div>
-                  <div className="font-bold text-sm text-slate-900">
-                    현황판 공개 승인 여부
-                  </div>
-                  <p className="text-xs text-slate-600 mt-0.5">
-                    켜짐(ON) 상태로 저장해야만 일반 직원용 진행상황 현황판에 노출됩니다.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setEditingItem({ ...editingItem, is_public: !editingItem.is_public })
-                  }
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    editingItem.is_public
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-300 text-slate-800'
-                  }`}
-                >
-                  {editingItem.is_public ? 'ON (공개 승인됨)' : 'OFF (비공개)'}
-                </button>
-              </div>
+   {/* ===================================================================== */}
+   {/* 모달 1: 신청 건 검수, 수정, 진행단계 변경 및 현황판 공개 통제 모달      */}
+   {/* ===================================================================== */}
+   {editingItem && (
+     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+       <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-200 p-6 sm:p-8">
+         <div className="flex items-center justify-between border-b border-slate-200 pb-4 mb-5">
+           <div>
+             <span className="text-xs font-semibold text-blue-600">
+               {getFormTypeLabel(editingItem.source_type).label} · {editingItem.id}
+             </span>
+             <h2 className="text-xl font-bold text-slate-900">
+               신청 내용 검수 및 진행상황 관리
+             </h2>
+           </div>
+           <button
+             type="button"
+             onClick={() => setEditingItem(null)}
+             className="p-2 text-slate-400 hover:text-slate-700 rounded-lg"
+           >
+             <X className="w-5 h-5" />
+           </button>
+         </div>
 
-              {/* 2. 진행 단계(프로세스) 및 예상 완료일 설정 */}
-              <div className="bg-blue-50/50 border border-blue-200 rounded-xl p-4 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <h3 className="text-sm font-bold text-slate-900">
-                    프로세스 진행 단계 설정
-                  </h3>
+         <div className="space-y-6">
+           {/* 1. 현황판 공개 승인 스위치 */}
+           <div
+             className={`p-4 rounded-xl border-2 flex items-center justify-between gap-4 ${
+               editingItem.is_public
+                 ? 'bg-emerald-50/70 border-emerald-500'
+                 : 'bg-slate-50 border-slate-300'
+             }`}
+           >
+             <div>
+               <div className="font-bold text-sm text-slate-900">
+                 현황판 공개 승인 여부
+               </div>
+               <p className="text-xs text-slate-600 mt-0.5">
+                 켜짐(ON) 상태로 저장해야만 일반 직원용 진행상황 현황판에 노출됩니다.
+               </p>
+             </div>
+             <button
+               type="button"
+               onClick={() =>
+                 setEditingItem({ ...editingItem, is_public: !editingItem.is_public })
+               }
+               className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                 editingItem.is_public
+                   ? 'bg-emerald-600 text-white'
+                   : 'bg-slate-300 text-slate-800'
+               }`}
+             >
+               {editingItem.is_public ? 'ON (공개 승인됨)' : 'OFF (비공개)'}
+             </button>
+           </div>
 
-                  {/* 2번 변경 폼일 때만 SMP 변경 필요 여부 Yes/No 선택 표시 */}
-                  {editingItem.source_type === 'change_request' && (
-                    <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg border border-blue-200">
-                      <span className="text-xs font-semibold text-slate-700">
-                        SMP 변경 필요 여부:
-                      </span>
-                      {(['Yes', 'No'] as const).map((ans) => (
-                        <button
-                          key={ans}
-                          type="button"
-                          onClick={() => {
-                            const nextStages = getProcessStages(
-                              editingItem.source_type,
-                              editingItem.product_name,
-                              ans
-                            );
-                            setEditingItem({
-                              ...editingItem,
-                              smp_required: ans,
-                              progress_stage: nextStages.includes(editingItem.progress_stage)
-                                ? editingItem.progress_stage
-                                : nextStages[0],
-                            });
-                          }}
-                          className={`px-2.5 py-1 rounded text-xs font-bold cursor-pointer ${
-                            (editingItem.smp_required || 'Yes') === ans
-                              ? 'bg-blue-600 text-white'
-                              : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          {ans}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
+           {/* 2. 진행 단계(프로세스), 단계별 예상 소요기간 및 예상 완료일 설정 */}
+           <div className="bg-blue-50/50 border border-blue-200 rounded-xl p-4 space-y-4">
+             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+               <h3 className="text-sm font-bold text-slate-900">
+                 프로세스 진행 단계 및 단계별 예상 소요기간
+               </h3>
 
-                {/* 표준 단계 원클릭 버튼 */}
-                <div className="flex flex-wrap gap-2">
-                  {getProcessStages(
-                    editingItem.source_type,
-                    editingItem.product_name,
-                    editingItem.smp_required || 'Yes'
-                  ).map((stage, idx) => (
-                    <button
-                      key={stage}
-                      type="button"
-                      onClick={() =>
-                        setEditingItem({ ...editingItem, progress_stage: stage })
-                      }
-                      className={`px-3.5 py-2 rounded-lg text-xs font-bold border transition cursor-pointer ${
-                        editingItem.progress_stage === stage
-                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                      }`}
-                    >
-                      {idx + 1}. {stage}
-                    </button>
-                  ))}
-                </div>
+               {editingItem.source_type === 'change_request' && (
+                 <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-lg border border-blue-200">
+                   <span className="text-xs font-semibold text-slate-700">
+                     SMP 변경 필요 여부:
+                   </span>
+                   {(['Yes', 'No'] as const).map((ans) => (
+                     <button
+                       key={ans}
+                       type="button"
+                       onClick={() => {
+                         const nextStages = getProcessStages(
+                           editingItem.source_type,
+                           editingItem.product_name,
+                           ans
+                         );
+                         setEditingItem({
+                           ...editingItem,
+                           smp_required: ans,
+                           progress_stage: nextStages.includes(editingItem.progress_stage)
+                             ? editingItem.progress_stage
+                             : nextStages[0],
+                         });
+                       }}
+                       className={`px-2.5 py-1 rounded text-xs font-bold cursor-pointer ${
+                         (editingItem.smp_required || 'Yes') === ans
+                           ? 'bg-blue-600 text-white'
+                           : 'bg-slate-100 text-slate-600'
+                       }`}
+                     >
+                       {ans}
+                     </button>
+                   ))}
+                 </div>
+               )}
+             </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      현재 진행 단계 (직접 수정 가능)
-                    </label>
-                    <input
-                      type="text"
-                      value={editingItem.progress_stage}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, progress_stage: e.target.value })
-                      }
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-semibold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      예상 작업 완료일
-                    </label>
-                    <input
-                      type="date"
-                      value={editingItem.expected_date}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, expected_date: e.target.value })
-                      }
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
-                    />
-                  </div>
-                </div>
+             {/* 표준 단계 원클릭 버튼 */}
+             <div className="flex flex-wrap gap-2">
+               {getProcessStages(
+                 editingItem.source_type,
+                 editingItem.product_name,
+                 editingItem.smp_required || 'Yes'
+               ).map((stage, idx) => (
+                 <button
+                   key={stage}
+                   type="button"
+                   onClick={() =>
+                     setEditingItem({ ...editingItem, progress_stage: stage })
+                   }
+                   className={`px-3.5 py-2 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                     editingItem.progress_stage === stage
+                       ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                   }`}
+                 >
+                   {idx + 1}. {stage}
+                 </button>
+               ))}
+             </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    현황판 공개용 관리자 안내메모 (선택)
-                  </label>
-                  <input
-                    type="text"
-                    value={editingItem.admin_public_note}
-                    onChange={(e) =>
-                      setEditingItem({ ...editingItem, admin_public_note: e.target.value })
-                    }
-                    placeholder="예: 글로벌팀 시차로 인해 내일 오전 중 발급 예정입니다."
-                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
-                  />
-                </div>
-              </div>
+             {/* 단계별 예상 소요기간 자유 수정 영역 */}
+             <div className="bg-white border border-blue-100 rounded-xl p-3">
+               <div className="text-xs font-semibold text-slate-700 mb-2">
+                 단계별 예상 소요기간 (기본값 자동 적용 · 필요 시 자유 수정 가능)
+               </div>
+               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                 {getProcessStages(
+                   editingItem.source_type,
+                   editingItem.product_name,
+                   editingItem.smp_required || 'Yes'
+                 )
+                   .filter((st) => !st.includes('완료'))
+                   .map((st) => {
+                     const customMap = parseStageDurations(editingItem.stage_durations);
+                     const currentVal =
+                       customMap[st] !== undefined
+                         ? customMap[st]
+                         : getDefaultStageDuration(st);
+                     return (
+                       <div
+                         key={st}
+                         className="flex items-center justify-between gap-2 bg-slate-50 px-3 py-1.5 rounded-lg border border-slate-200"
+                       >
+                         <span className="text-xs font-medium text-slate-700 truncate">
+                           {st}
+                         </span>
+                         <input
+                           type="text"
+                           value={currentVal}
+                           onChange={(e) => handleUpdateStageDuration(st, e.target.value)}
+                           placeholder="예: 3일"
+                           className="w-24 px-2 py-1 text-xs font-semibold text-right bg-white border border-slate-300 rounded focus:outline-none focus:ring-1 focus:ring-blue-500"
+                         />
+                       </div>
+                     );
+                   })}
+               </div>
+             </div>
 
-              {/* 3. 신청 내용 검수 및 자유 수정 */}
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 mb-2">
-                  신청 상세 정보 검수 · 수정 (시트 원본 반영)
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
-                  <div>
-                    <label className="block font-semibold text-slate-600 mb-1">신청 유형</label>
-                    <select
-                      value={editingItem.source_type}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, source_type: e.target.value })
-                      }
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                    >
-                      <option value="monday">1. 신규 신청 (먼데이)</option>
-                      <option value="sheets">1. 신규 신청 (직접입력)</option>
-                      <option value="change_request">2. 라이센스 정보변경</option>
-                      <option value="iris_upgrade">3. Cache → IRIS 업그레이드</option>
-                      <option value="cache_file_request">4. Cache 라이센스 파일요청</option>
-                    </select>
-                  </div>
+             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+               <div>
+                 <label className="block text-xs font-semibold text-slate-700 mb-1">
+                   현재 진행 단계 (직접 수정 가능)
+                 </label>
+                 <input
+                   type="text"
+                   value={editingItem.progress_stage}
+                   onChange={(e) =>
+                     setEditingItem({ ...editingItem, progress_stage: e.target.value })
+                   }
+                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-semibold"
+                 />
+               </div>
+               <div>
+                 <label className="block text-xs font-semibold text-slate-700 mb-1">
+                   예상 작업 완료일
+                 </label>
+                 <input
+                   type="date"
+                   value={editingItem.expected_date}
+                   onChange={(e) =>
+                     setEditingItem({ ...editingItem, expected_date: e.target.value })
+                   }
+                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
+                 />
+               </div>
+             </div>
 
-                  <div>
-                    <label className="block font-semibold text-slate-600 mb-1">제품명</label>
-                    <input
-                      type="text"
-                      value={editingItem.product_name}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, product_name: e.target.value })
-                      }
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                    />
-                  </div>
+             <div>
+               <label className="block text-xs font-semibold text-slate-700 mb-1">
+                 현황판 공개용 관리자 안내메모 (선택)
+               </label>
+               <input
+                 type="text"
+                 value={editingItem.admin_public_note}
+                 onChange={(e) =>
+                   setEditingItem({ ...editingItem, admin_public_note: e.target.value })
+                 }
+                 placeholder="예: 글로벌팀 시차로 인해 내일 오전 중 발급 예정입니다."
+                 className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
+               />
+             </div>
+           </div>
 
-                  <div>
-                    <label className="block font-semibold text-slate-600 mb-1">병원명 (고객명)</label>
-                    <input
-                      type="text"
-                      value={editingItem.customer_name}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, customer_name: e.target.value })
-                      }
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                    />
-                  </div>
+           {/* 3. 신청 내용 검수 및 자유 수정 */}
+           <div>
+             <h3 className="text-sm font-bold text-slate-900 mb-2">
+               신청 상세 정보 검수 · 수정 (시트 원본 반영)
+             </h3>
+             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200 text-xs">
+               <div>
+                 <label className="block font-semibold text-slate-600 mb-1">신청 유형</label>
+                 <select
+                   value={editingItem.source_type}
+                   onChange={(e) =>
+                     setEditingItem({ ...editingItem, source_type: e.target.value })
+                   }
+                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                 >
+                   <option value="monday">1. 신규 신청 (먼데이)</option>
+                   <option value="sheets">1. 신규 신청 (직접입력)</option>
+                   <option value="change_request">2. 라이센스 정보변경</option>
+                   <option value="iris_upgrade">3. Cache → IRIS 업그레이드</option>
+                   <option value="cache_file_request">4. Cache 라이센스 파일요청</option>
+                 </select>
+               </div>
 
-                  <div>
-                    <label className="block font-semibold text-slate-600 mb-1">고객번호 / Core SN</label>
-                    <input
-                      type="text"
-                      value={editingItem.customer_code}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, customer_code: e.target.value })
-                      }
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                    />
-                  </div>
+               <div>
+                 <label className="block font-semibold text-slate-600 mb-1">제품명</label>
+                 <input
+                   type="text"
+                   value={editingItem.product_name}
+                   onChange={(e) =>
+                     setEditingItem({ ...editingItem, product_name: e.target.value })
+                   }
+                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                 />
+               </div>
 
-                  <div>
-                    <label className="block font-semibold text-slate-600 mb-1">대리점명</label>
-                    <input
-                      type="text"
-                      value={editingItem.distributor_name}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, distributor_name: e.target.value })
-                      }
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                    />
-                  </div>
+               <div>
+                 <label className="block font-semibold text-slate-600 mb-1">병원명 (고객명)</label>
+                 <input
+                   type="text"
+                   value={editingItem.customer_name}
+                   onChange={(e) =>
+                     setEditingItem({ ...editingItem, customer_name: e.target.value })
+                   }
+                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                 />
+               </div>
 
-                  <div>
-                    <label className="block font-semibold text-slate-600 mb-1">대리점번호</label>
-                    <input
-                      type="text"
-                      value={editingItem.distributor_code}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, distributor_code: e.target.value })
-                      }
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                    />
-                  </div>
+               <div>
+                 <label className="block font-semibold text-slate-600 mb-1">고객번호 / Core SN</label>
+                 <input
+                   type="text"
+                   value={editingItem.customer_code}
+                   onChange={(e) =>
+                     setEditingItem({ ...editingItem, customer_code: e.target.value })
+                   }
+                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                 />
+               </div>
 
-                  <div>
-                    <label className="block font-semibold text-slate-600 mb-1">제품번호</label>
-                    <input
-                      type="text"
-                      value={editingItem.product_code}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, product_code: e.target.value })
-                      }
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                    />
-                  </div>
+               <div>
+                 <label className="block font-semibold text-slate-600 mb-1">대리점명</label>
+                 <input
+                   type="text"
+                   value={editingItem.distributor_name}
+                   onChange={(e) =>
+                     setEditingItem({ ...editingItem, distributor_name: e.target.value })
+                   }
+                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                 />
+               </div>
 
-                  <div>
-                    <label className="block font-semibold text-slate-600 mb-1">과금 / 데모</label>
-                    <input
-                      type="text"
-                      value={editingItem.billing_type}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, billing_type: e.target.value })
-                      }
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                    />
-                  </div>
+               <div>
+                 <label className="block font-semibold text-slate-600 mb-1">대리점번호</label>
+                 <input
+                   type="text"
+                   value={editingItem.distributor_code}
+                   onChange={(e) =>
+                     setEditingItem({ ...editingItem, distributor_code: e.target.value })
+                   }
+                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                 />
+               </div>
 
-                  <div>
-                    <label className="block font-semibold text-slate-600 mb-1">Size / Server Cores</label>
-                    <input
-                      type="text"
-                      value={editingItem.size}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, size: e.target.value })
-                      }
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                    />
-                  </div>
+               <div>
+                 <label className="block font-semibold text-slate-600 mb-1">제품번호</label>
+                 <input
+                   type="text"
+                   value={editingItem.product_code}
+                   onChange={(e) =>
+                     setEditingItem({ ...editingItem, product_code: e.target.value })
+                   }
+                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                 />
+               </div>
 
-                  <div>
-                    <label className="block font-semibold text-slate-600 mb-1">영문 고객명</label>
-                    <input
-                      type="text"
-                      value={editingItem.english_customer_name}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, english_customer_name: e.target.value })
-                      }
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                    />
-                  </div>
+               <div>
+                 <label className="block font-semibold text-slate-600 mb-1">과금 / 데모</label>
+                 <input
+                   type="text"
+                   value={editingItem.billing_type}
+                   onChange={(e) =>
+                     setEditingItem({ ...editingItem, billing_type: e.target.value })
+                   }
+                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                 />
+               </div>
 
-                  <div className="sm:col-span-2">
-                    <label className="block font-semibold text-slate-600 mb-1">
-                      상세 내역 / 월금액 / 변경요약 (내부용)
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={editingItem.monthly_fee}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, monthly_fee: e.target.value })
-                      }
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                    />
-                  </div>
-                </div>
-              </div>
+               <div>
+                 <label className="block font-semibold text-slate-600 mb-1">Size / Server Cores</label>
+                 <input
+                   type="text"
+                   value={editingItem.size}
+                   onChange={(e) =>
+                     setEditingItem({ ...editingItem, size: e.target.value })
+                   }
+                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                 />
+               </div>
 
-              {/* 4. 현황판 공개 범위(필드) 선택 체크박스 */}
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 mb-1">
-                  현황판 공개 항목 선택 (체크한 항목만 직원에게 표시됨)
-                </h3>
-                <p className="text-xs text-slate-500 mb-3">
-                  체크하지 않은 항목은 응답 데이터에서 완전히 제외되어 외부에 노출되지 않습니다.
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 bg-slate-50 p-4 rounded-xl border border-slate-200">
-                  {PUBLIC_FIELD_OPTIONS.map((opt) => {
-                    const checked = editingItem.visible_fields
-                      .split(',')
-                      .map((s) => s.trim())
-                      .includes(opt.key);
-                    return (
-                      <label
-                        key={opt.key}
-                        className="flex items-center gap-2 text-xs text-slate-800 cursor-pointer select-none"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleVisibleField(opt.key)}
-                          className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-                        />
-                        <span className={opt.label.includes('(민감)') ? 'text-amber-800 font-medium' : ''}>
-                          {opt.label}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
+               <div>
+                 <label className="block font-semibold text-slate-600 mb-1">영문 고객명</label>
+                 <input
+                   type="text"
+                   value={editingItem.english_customer_name}
+                   onChange={(e) =>
+                     setEditingItem({ ...editingItem, english_customer_name: e.target.value })
+                   }
+                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                 />
+               </div>
 
-            <div className="mt-6 pt-4 border-t border-slate-200 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setEditingItem(null)}
-                className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold rounded-xl"
-              >
-                취소
-              </button>
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={handleSaveEdit}
-                className="inline-flex items-center gap-1.5 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-sm font-semibold rounded-xl shadow-xs cursor-pointer"
-              >
-                <Save className="w-4 h-4" />
-                {isSaving ? '저장 중...' : '변경사항 및 공개설정 저장'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+               <div className="sm:col-span-2">
+                 <label className="block font-semibold text-slate-600 mb-1">
+                   상세 내역 / 월금액 / 변경요약 (내부용)
+                 </label>
+                 <textarea
+                   rows={2}
+                   value={editingItem.monthly_fee}
+                   onChange={(e) =>
+                     setEditingItem({ ...editingItem, monthly_fee: e.target.value })
+                   }
+                   className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                 />
+               </div>
+             </div>
+           </div>
 
-      {/* ===================================================================== */}
-      {/* 모달 2: 예외 건 관리자 직접 현황 추가 모달 (5번 문의 등 수동 등록)       */}
-      {/* ===================================================================== */}
-      {isCreateOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 p-6">
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3 mb-4">
-              <h2 className="text-lg font-bold text-slate-900">
-                새 신청 현황 직접 추가 (예외 접수 건)
-              </h2>
-              <button
-                type="button"
-                onClick={() => setIsCreateOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
+           {/* 4. 현황판 공개 범위(필드) 선택 체크박스 */}
+           <div>
+             <h3 className="text-sm font-bold text-slate-900 mb-1">
+               현황판 공개 항목 선택 (체크한 항목만 직원에게 표시됨)
+             </h3>
+             <p className="text-xs text-slate-500 mb-3">
+               체크하지 않은 항목은 응답 데이터에서 완전히 제외되어 외부에 노출되지 않습니다.
+             </p>
+             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 bg-slate-50 p-4 rounded-xl border border-slate-200">
+               {PUBLIC_FIELD_OPTIONS.map((opt) => {
+                 const checked = editingItem.visible_fields
+                   .split(',')
+                   .map((s) => s.trim())
+                   .includes(opt.key);
+                 return (
+                   <label
+                     key={opt.key}
+                     className="flex items-center gap-2 text-xs text-slate-800 cursor-pointer select-none"
+                   >
+                     <input
+                       type="checkbox"
+                       checked={checked}
+                       onChange={() => toggleVisibleField(opt.key)}
+                       className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                     />
+                     <span className={opt.label.includes('(민감)') ? 'text-amber-800 font-medium' : ''}>
+                       {opt.label}
+                     </span>
+                   </label>
+                 );
+               })}
+             </div>
+           </div>
+         </div>
 
-            <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">신청 유형</label>
-                  <select
-                    value={newRecord.source_type}
-                    onChange={(e) => {
-                      const nextType = e.target.value;
-                      const stages = getProcessStages(nextType, newRecord.product_name, newRecord.smp_required);
-                      setNewRecord({
-                        ...newRecord,
-                        source_type: nextType,
-                        progress_stage: stages[0],
-                      });
-                    }}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  >
-                    <option value="monday">1. 신규 신청</option>
-                    <option value="change_request">2. 정보변경</option>
-                    <option value="iris_upgrade">3. Cache → IRIS 업그레이드</option>
-                  </select>
-                </div>
+         <div className="mt-6 pt-4 border-t border-slate-200 flex justify-end gap-2">
+           <button
+             type="button"
+             onClick={() => setEditingItem(null)}
+             className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold rounded-xl"
+           >
+             취소
+           </button>
+           <button
+             type="button"
+             disabled={isSaving}
+             onClick={handleSaveEdit}
+             className="inline-flex items-center gap-1.5 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-sm font-semibold rounded-xl shadow-xs cursor-pointer"
+           >
+             <Save className="w-4 h-4" />
+             {isSaving ? '저장 중...' : '변경사항 및 공개설정 저장'}
+           </button>
+         </div>
+       </div>
+     </div>
+   )}
 
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">제품 선택</label>
-                  <select
-                    value={newRecord.product_name}
-                    onChange={(e) => {
-                      const nextProd = e.target.value as ProductType;
-                      const stages = getProcessStages(newRecord.source_type, nextProd, newRecord.smp_required);
-                      setNewRecord({
-                        ...newRecord,
-                        product_name: nextProd,
-                        product_code: PRODUCT_RULES[nextProd]?.defaultCode || '',
-                        progress_stage: stages[0],
-                      });
-                    }}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  >
-                    {PRODUCTS.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+   {/* ===================================================================== */}
+   {/* 모달 2: 예외 건 관리자 직접 현황 추가 모달                             */}
+   {/* ===================================================================== */}
+   {isCreateOpen && (
+     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
+       <div className="bg-white rounded-2xl max-w-xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 p-6">
+         <div className="flex items-center justify-between border-b border-slate-200 pb-3 mb-4">
+           <h2 className="text-lg font-bold text-slate-900">
+             새 신청 현황 직접 추가 (예외 접수 건)
+           </h2>
+           <button
+             type="button"
+             onClick={() => setIsCreateOpen(false)}
+             className="p-1.5 text-slate-400 hover:text-slate-700"
+           >
+             <X className="w-5 h-5" />
+           </button>
+         </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">
-                    병원명 (고객명) <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={newRecord.customer_name}
-                    onChange={(e) => setNewRecord({ ...newRecord, customer_name: e.target.value })}
-                    placeholder="예: 서울대학교병원"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">대리점명</label>
-                  <input
-                    type="text"
-                    value={newRecord.distributor_name}
-                    onChange={(e) => setNewRecord({ ...newRecord, distributor_name: e.target.value })}
-                    placeholder="대리점명 입력"
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-              </div>
+         <div className="space-y-3 text-xs">
+           <div className="grid grid-cols-2 gap-3">
+             <div>
+               <label className="block font-semibold text-slate-700 mb-1">신청 유형</label>
+               <select
+                 value={newRecord.source_type}
+                 onChange={(e) => {
+                   const nextType = e.target.value;
+                   const stages = getProcessStages(nextType, newRecord.product_name, newRecord.smp_required);
+                   setNewRecord({
+                     ...newRecord,
+                     source_type: nextType,
+                     progress_stage: stages[0],
+                   });
+                 }}
+                 className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+               >
+                 <option value="monday">1. 신규 신청</option>
+                 <option value="change_request">2. 정보변경</option>
+                 <option value="iris_upgrade">3. Cache → IRIS 업그레이드</option>
+               </select>
+             </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">과금 / 데모</label>
-                  <select
-                    value={newRecord.billing_type}
-                    onChange={(e) => setNewRecord({ ...newRecord, billing_type: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  >
-                    <option value="과금">과금</option>
-                    <option value="데모">데모</option>
-                    <option value="정보변경">정보변경</option>
-                    <option value="IRIS업그레이드">IRIS업그레이드</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">신청일</label>
-                  <input
-                    type="date"
-                    value={newRecord.request_date}
-                    onChange={(e) => setNewRecord({ ...newRecord, request_date: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-              </div>
+             <div>
+               <label className="block font-semibold text-slate-700 mb-1">제품 선택</label>
+               <select
+                 value={newRecord.product_name}
+                 onChange={(e) => {
+                   const nextProd = e.target.value as ProductType;
+                   const stages = getProcessStages(newRecord.source_type, nextProd, newRecord.smp_required);
+                   setNewRecord({
+                     ...newRecord,
+                     product_name: nextProd,
+                     product_code: PRODUCT_RULES[nextProd]?.defaultCode || '',
+                     progress_stage: stages[0],
+                   });
+                 }}
+                 className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+               >
+                 {PRODUCTS.map((p) => (
+                   <option key={p} value={p}>
+                     {p}
+                   </option>
+                 ))}
+               </select>
+             </div>
+           </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">초기 진행 단계</label>
-                  <select
-                    value={newRecord.progress_stage}
-                    onChange={(e) => setNewRecord({ ...newRecord, progress_stage: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  >
-                    {getProcessStages(
-                      newRecord.source_type,
-                      newRecord.product_name,
-                      newRecord.smp_required
-                    ).map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block font-semibold text-slate-700 mb-1">예상 작업 완료일</label>
-                  <input
-                    type="date"
-                    value={newRecord.expected_date}
-                    onChange={(e) => setNewRecord({ ...newRecord, expected_date: e.target.value })}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
-                </div>
-              </div>
+           <div className="grid grid-cols-2 gap-3">
+             <div>
+               <label className="block font-semibold text-slate-700 mb-1">
+                 병원명 (고객명) <span className="text-red-500">*</span>
+               </label>
+               <input
+                 type="text"
+                 value={newRecord.customer_name}
+                 onChange={(e) => setNewRecord({ ...newRecord, customer_name: e.target.value })}
+                 placeholder="예: 서울대학교병원"
+                 className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+               />
+             </div>
+             <div>
+               <label className="block font-semibold text-slate-700 mb-1">대리점명</label>
+               <input
+                 type="text"
+                 value={newRecord.distributor_name}
+                 onChange={(e) => setNewRecord({ ...newRecord, distributor_name: e.target.value })}
+                 placeholder="대리점명 입력"
+                 className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+               />
+             </div>
+           </div>
 
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">관리자 안내메모</label>
-                <input
-                  type="text"
-                  value={newRecord.admin_public_note}
-                  onChange={(e) => setNewRecord({ ...newRecord, admin_public_note: e.target.value })}
-                  placeholder="현황판에 함께 표시할 메모 (선택)"
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                />
-              </div>
+           <div className="grid grid-cols-2 gap-3">
+             <div>
+               <label className="block font-semibold text-slate-700 mb-1">과금 / 데모</label>
+               <select
+                 value={newRecord.billing_type}
+                 onChange={(e) => setNewRecord({ ...newRecord, billing_type: e.target.value })}
+                 className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+               >
+                 <option value="과금">과금</option>
+                 <option value="데모">데모</option>
+                 <option value="정보변경">정보변경</option>
+                 <option value="IRIS업그레이드">IRIS업그레이드</option>
+               </select>
+             </div>
+             <div>
+               <label className="block font-semibold text-slate-700 mb-1">신청일</label>
+               <input
+                 type="date"
+                 value={newRecord.request_date}
+                 onChange={(e) => setNewRecord({ ...newRecord, request_date: e.target.value })}
+                 className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+               />
+             </div>
+           </div>
 
-              <label className="flex items-center gap-2 pt-2 font-semibold text-slate-800 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={newRecord.is_public}
-                  onChange={(e) => setNewRecord({ ...newRecord, is_public: e.target.checked })}
-                  className="rounded border-slate-300 text-blue-600"
-                />
-                등록과 동시에 일반 현황판에 바로 공개 승인
-              </label>
-            </div>
+           <div className="grid grid-cols-2 gap-3">
+             <div>
+               <label className="block font-semibold text-slate-700 mb-1">초기 진행 단계</label>
+               <select
+                 value={newRecord.progress_stage}
+                 onChange={(e) => setNewRecord({ ...newRecord, progress_stage: e.target.value })}
+                 className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+               >
+                 {getProcessStages(
+                   newRecord.source_type,
+                   newRecord.product_name,
+                   newRecord.smp_required
+                 ).map((st) => (
+                   <option key={st} value={st}>
+                     {st}
+                   </option>
+                 ))}
+               </select>
+             </div>
+             <div>
+               <label className="block font-semibold text-slate-700 mb-1">예상 작업 완료일</label>
+               <input
+                 type="date"
+                 value={newRecord.expected_date}
+                 onChange={(e) => setNewRecord({ ...newRecord, expected_date: e.target.value })}
+                 className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+               />
+             </div>
+           </div>
 
-            <div className="mt-5 pt-3 border-t border-slate-200 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsCreateOpen(false)}
-                className="px-4 py-2 bg-slate-100 text-slate-700 font-semibold rounded-xl text-xs"
-              >
-                취소
-              </button>
-              <button
-                type="button"
-                disabled={isSaving}
-                onClick={handleCreateRecord}
-                className="inline-flex items-center gap-1 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs cursor-pointer"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                {isSaving ? '등록 중...' : '현황 등록하기'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </main>
-  );
+           <div>
+             <label className="block font-semibold text-slate-700 mb-1">관리자 안내메모</label>
+             <input
+               type="text"
+               value={newRecord.admin_public_note}
+               onChange={(e) => setNewRecord({ ...newRecord, admin_public_note: e.target.value })}
+               placeholder="현황판에 함께 표시할 메모 (선택)"
+               className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+             />
+           </div>
+
+           <label className="flex items-center gap-2 pt-2 font-semibold text-slate-800 cursor-pointer">
+             <input
+               type="checkbox"
+               checked={newRecord.is_public}
+               onChange={(e) => setNewRecord({ ...newRecord, is_public: e.target.checked })}
+               className="rounded border-slate-300 text-blue-600"
+             />
+             등록과 동시에 일반 현황판에 바로 공개 승인
+           </label>
+         </div>
+
+         <div className="mt-5 pt-3 border-t border-slate-200 flex justify-end gap-2">
+           <button
+             type="button"
+             onClick={() => setIsCreateOpen(false)}
+             className="px-4 py-2 bg-slate-100 text-slate-700 font-semibold rounded-xl text-xs"
+           >
+             취소
+           </button>
+           <button
+             type="button"
+             disabled={isSaving}
+             onClick={handleCreateRecord}
+             className="inline-flex items-center gap-1 px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs cursor-pointer"
+           >
+             <CheckCircle2 className="w-4 h-4" />
+             {isSaving ? '등록 중...' : '현황 등록하기'}
+           </button>
+         </div>
+       </div>
+     </div>
+   )}
+ </main>
+);
 }

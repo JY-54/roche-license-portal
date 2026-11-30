@@ -41,17 +41,17 @@ interface PublicStatusItem {
   expected_date?: string;
   admin_public_note?: string;
   smp_required?: string;
+  stage_durations?: string;
 }
 
-// 4가지 지정 컬러 팔레트
 const STEP_COLORS = [
-  { bg: '#BDE3FF', text: '#0F172A', border: '#93C5FD' }, // 1단계: 연하늘
-  { bg: '#1482FA', text: '#FFFFFF', border: '#1482FA' }, // 2단계: 밝은 파랑
-  { bg: '#0B41CD', text: '#FFFFFF', border: '#0B41CD' }, // 3단계: 진한 파랑
-  { bg: '#BC36F0', text: '#FFFFFF', border: '#BC36F0' }, // 4단계(최종완료): 보라
+  { bg: '#BDE3FF', text: '#0F172A', border: '#93C5FD' },
+  { bg: '#1482FA', text: '#FFFFFF', border: '#1482FA' },
+  { bg: '#0B41CD', text: '#FFFFFF', border: '#0B41CD' },
+  { bg: '#BC36F0', text: '#FFFFFF', border: '#BC36F0' },
 ];
 
-// 폼·제품·SMP 여부에 따른 전체 프로세스 단계 반환
+// 사용자 수정 문구 100% 유지
 function getProcessStages(
   sourceType?: string,
   productName?: string,
@@ -62,9 +62,9 @@ function getProcessStages(
       return ['신청접수', '글로벌팀 메일문의중', '변경완료'];
     }
     if (productName === 'nDP') {
-      return ['신청접수', 'SMP 변경신청중', '글로벌팀 티켓문의중', '라이센스 수령완료'];
+      return ['신청접수', 'SMP 변경중', '글로벌팀 티켓문의중', '라이센스 수령완료'];
     }
-    return ['신청접수', 'SMP 변경신청중', '글로벌팀 업무중', '라이센스 수령완료'];
+    return ['신청접수', 'SMP 변경중', '라이센스 생성중(글로벌팀)', '라이센스 수령완료'];
   }
 
   if (sourceType === 'iris_upgrade') {
@@ -72,27 +72,39 @@ function getProcessStages(
   }
 
   if (productName === 'nDP') {
-    return ['신청접수', 'SMP 신청중', '글로벌팀 티켓문의중', '라이센스 수령완료'];
+    return ['신청접수', 'SMP 생성중', '글로벌팀 티켓문의중', '라이센스 수령완료'];
   }
   if (productName && ['nQP', 'nM', 'nA'].includes(productName)) {
-    return ['신청접수', 'SMP 신청중', '글로벌팀 업무중', 'REXIS 반영완료'];
+    return ['신청접수', 'SMP 생성중', '라이센스 생성중(글로벌팀)', 'REXIS 반영완료'];
   }
-  return ['신청접수', 'SMP 신청중', '글로벌팀 업무중', '라이센스 수령완료'];
+  return ['신청접수', 'SMP 생성중', '라이센스 생성중(글로벌팀)', '라이센스 수령완료'];
 }
 
-// Google Sheets의 긴 영문 Date 문자열(Mon Dec 14 2026...)을 YYYY-MM-DD로 깔끔하게 포맷팅
+function getDefaultStageDuration(stageName: string): string {
+  if (stageName.includes('완료')) return '';
+  if (stageName === '신청접수') return '1일';
+  if (stageName.includes('SMP')) return '3일';
+  if (stageName.includes('글로벌')) return '7일';
+  return '';
+}
+
+function parseStageDurations(raw?: string): Record<string, string> {
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw);
+    return typeof parsed === 'object' && parsed !== null ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 function formatDisplayDate(raw?: string): string {
   if (!raw) return '';
   const str = String(raw).trim();
   if (!str) return '';
-
-  // 이미 YYYY-MM-DD 형태인 경우
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
-
-  // ISO 문자열인 경우 (예: 2026-12-14T00:00:00.000Z)
   if (/^\d{4}-\d{2}-\d{2}T/.test(str)) return str.slice(0, 10);
 
-  // JavaScript Date 파싱 가능 문자열인 경우 (Mon Dec 14 2026 00:00:00 GMT+0900...)
   const parsed = new Date(str);
   if (!isNaN(parsed.getTime())) {
     const yyyy = parsed.getFullYear();
@@ -100,7 +112,6 @@ function formatDisplayDate(raw?: string): string {
     const dd = String(parsed.getDate()).padStart(2, '0');
     return `${yyyy}-${mm}-${dd}`;
   }
-
   return str;
 }
 
@@ -217,7 +228,7 @@ export default function PublicStatusBoardPage() {
             </h1>
           </div>
           <p className="text-sm text-slate-600">
-            접수 및 검수가 완료된 라이센스 발급·변경 건의 전체 진행 단계와 예상 작업 완료일을 확인할 수 있습니다.
+            접수 및 검수가 완료된 라이센스 발급·변경 건의 전체 진행 단계, 단계별 예상 소요기간 및 예상 완료일을 확인할 수 있습니다.
           </p>
 
           {/* 요약 카운트 바 */}
@@ -296,12 +307,12 @@ export default function PublicStatusBoardPage() {
               const formattedExpectedDate = formatDisplayDate(item.expected_date);
               const formattedRequestDate = formatDisplayDate(item.request_date);
 
-              // 해당 건의 전체 프로세스 단계 리스트
               const stages = getProcessStages(
                 item.source_type,
                 item.product_name,
                 item.smp_required
               );
+              const customDurations = parseStageDurations(item.stage_durations);
               const currentStageName = (item.progress_stage || stages[0]).trim();
               const matchedIdx = stages.indexOf(currentStageName);
               const activeIndex = matchedIdx !== -1 ? matchedIdx : 0;
@@ -312,60 +323,74 @@ export default function PublicStatusBoardPage() {
                   key={item.id}
                   className="bg-white rounded-2xl border border-slate-200 hover:border-blue-300 p-5 sm:p-6 shadow-2xs transition space-y-4"
                 >
-                  {/* ========================================================== */}
-                  {/* 1. 맨 위: 전체 진행 단계 프로그레스 바 + 예상 작업 완료일      */}
-                  {/* ========================================================== */}
+                  {/* 1. 맨 위: 전체 진행 단계 프로그레스 바 + 단계별 예상 소요기간 + 예상 작업 완료일 */}
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5 sm:p-4">
                     <div className="flex-1">
                       <div className="text-[11px] font-semibold text-slate-500 mb-2">
-                        진행 현황 단계
+                        진행 현황 단계 및 단계별 예상 소요기간
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <div className="flex flex-wrap items-start gap-1.5 sm:gap-2">
                         {stages.map((stageLabel, idx) => {
                           const isPassedOrCurrent = idx <= activeIndex;
                           const isCurrent = idx === activeIndex;
-                          // 3단계 프로세스일 때 마지막 완료 단계는 4번째 컬러(#BC36F0)로 매핑
                           const colorIdx =
                             stages.length === 3 && idx === 2 ? 3 : Math.min(idx, STEP_COLORS.length - 1);
                           const palette = STEP_COLORS[colorIdx];
 
+                          const durationText =
+                            customDurations[stageLabel] !== undefined
+                              ? customDurations[stageLabel].trim()
+                              : getDefaultStageDuration(stageLabel);
+
                           return (
                             <div key={stageLabel} className="flex items-center gap-1.5 sm:gap-2">
-                              <span
-                                style={
-                                  isPassedOrCurrent
-                                    ? {
-                                        backgroundColor: palette.bg,
-                                        color: palette.text,
-                                        borderColor: palette.border,
-                                      }
-                                    : undefined
-                                }
-                                className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                                  isPassedOrCurrent
-                                    ? isCurrent
-                                      ? 'ring-2 ring-offset-1 ring-slate-400 shadow-xs'
-                                      : 'opacity-95'
-                                    : 'bg-white text-slate-400 border-slate-200'
-                                }`}
-                              >
-                                {isPassedOrCurrent && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
-                                <span>{stageLabel}</span>
-                              </span>
+                              <div className="flex flex-col items-center">
+                                <span
+                                  style={
+                                    isPassedOrCurrent
+                                      ? {
+                                          backgroundColor: palette.bg,
+                                          color: palette.text,
+                                          borderColor: palette.border,
+                                        }
+                                      : undefined
+                                  }
+                                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                                    isPassedOrCurrent
+                                      ? isCurrent
+                                        ? 'ring-2 ring-offset-1 ring-slate-400 shadow-xs'
+                                        : 'opacity-95'
+                                      : 'bg-white text-slate-400 border-slate-200'
+                                  }`}
+                                >
+                                  {isPassedOrCurrent && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
+                                  <span>{stageLabel}</span>
+                                </span>
+
+                                {/* 단계별 예상 소요기간 표시 */}
+                                {durationText && (
+                                  <span
+                                    className={`mt-1 text-[11px] font-medium ${
+                                      isPassedOrCurrent ? 'text-slate-700' : 'text-slate-400'
+                                    }`}
+                                  >
+                                    소요: {durationText}
+                                  </span>
+                                )}
+                              </div>
 
                               {idx < stages.length - 1 && (
                                 <ChevronRight
                                   className={`w-4 h-4 shrink-0 ${
-                                    idx < activeIndex ? 'text-slate-600' : 'text-slate-300'
-                                  }`}
+                                    durationText ? 'mb-4' : ''
+                                  } ${idx < activeIndex ? 'text-slate-600' : 'text-slate-300'}`}
                                 />
                               )}
                             </div>
                           );
                         })}
 
-                        {/* 관리자가 수동으로 입력한 커스텀 단계명인 경우 별도 강조 */}
                         {isCustomStage && (
                           <span
                             style={{
@@ -392,9 +417,7 @@ export default function PublicStatusBoardPage() {
                     </div>
                   </div>
 
-                  {/* ========================================================== */}
-                  {/* 2. 중간: 병원명, 대리점명, 코멘트(안내메모) 및 선택 공개항목  */}
-                  {/* ========================================================== */}
+                  {/* 2. 중간: 병원명, 대리점명, 코멘트(안내메모) 및 선택 공개항목 */}
                   <div className="space-y-2.5">
                     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                       {item.customer_name && (
@@ -413,7 +436,6 @@ export default function PublicStatusBoardPage() {
                       )}
                     </div>
 
-                    {/* 관리자가 추가로 공개 체크한 선택 항목들 */}
                     {(item.size ||
                       item.sub_product_name ||
                       item.english_customer_name ||
@@ -466,7 +488,6 @@ export default function PublicStatusBoardPage() {
                       </div>
                     )}
 
-                    {/* 관리자 공개 안내메모 (코멘트) */}
                     {item.admin_public_note && (
                       <div className="flex items-start gap-2 text-xs text-blue-900 bg-blue-50/80 border border-blue-200 px-3.5 py-2.5 rounded-xl">
                         <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
@@ -475,9 +496,7 @@ export default function PublicStatusBoardPage() {
                     )}
                   </div>
 
-                  {/* ========================================================== */}
-                  {/* 3. 맨 아래: 신청유형 / 사업부 / 제품명 / 과금 / 신청일 배지   */}
-                  {/* ========================================================== */}
+                  {/* 3. 맨 아래: 신청유형 / 사업부 / 제품명 / 과금 / 신청일 배지 */}
                   <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
                     {item.source_type !== undefined && (
                       <span
