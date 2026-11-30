@@ -8,6 +8,8 @@ import {
   ADMIN_CHAT_URL,
 } from '@/lib/constants';
 import { fetchJsonp } from '@/lib/jsonp';
+import ExpectedReceiptBox from '@/components/ExpectedReceiptBox';
+import { calculateExpectedReceiptInfo } from '@/lib/schedule';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -50,6 +52,10 @@ export default function IrisUpgradePage() {
   const [serverCores, setServerCores] = useState('');
   const [isCustomCores, setIsCustomCores] = useState(false);
   const [comment, setComment] = useState('');
+
+  // 긴급 건 및 희망 수령일
+  const [isUrgent, setIsUrgent] = useState(false);
+  const [desiredDate, setDesiredDate] = useState('');
 
   // 제출 및 이메일 검증
   const [requesterEmail, setRequesterEmail] = useState('');
@@ -105,7 +111,6 @@ export default function IrisUpgradePage() {
     setCoreSn(row.coreSn);
     setCacheLicenseId(row.cacheLicenseId);
 
-    // 고객 변경 시 기존 Server Cores 먼저 초기화 후, 새 고객의 Core 정보가 있을 때만 자동 반영
     setServerCores('');
     setIsCustomCores(false);
     if (product === 'nLO' && row.coresCount && row.coresCount.trim()) {
@@ -147,10 +152,21 @@ export default function IrisUpgradePage() {
       return;
     }
 
+    if (isUrgent && !desiredDate) {
+      setEmailError('긴급 건으로 체크하신 경우 희망 수령일을 선택해주세요.');
+      return;
+    }
+
     setEmailError('');
     setIsSubmitting(true);
 
     const todayDate = new Date().toISOString().slice(0, 10);
+    const { expectedDate } = calculateExpectedReceiptInfo({
+      sourceType: 'iris_upgrade',
+      productName: product as string,
+      baseDate: todayDate,
+    });
+
     const payload = {
       request_category: 'Cache -> IRIS 업그레이드',
       division: PRODUCT_RULES[product as 'nLO' | 'nPLH'].division,
@@ -165,6 +181,9 @@ export default function IrisUpgradePage() {
       comment: comment.trim() || null,
       source_type: 'iris_upgrade',
       requester_email: trimmedEmail,
+      expected_date: expectedDate,
+      is_urgent: isUrgent,
+      desired_date: isUrgent ? desiredDate : '',
     };
 
     try {
@@ -219,6 +238,8 @@ export default function IrisUpgradePage() {
                 setProduct('');
                 setSelectedRow(null);
                 setComment('');
+                setIsUrgent(false);
+                setDesiredDate('');
                 setStep('form');
               }}
               className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition"
@@ -358,7 +379,7 @@ export default function IrisUpgradePage() {
                 </div>
               )}
 
-              {/* 이미 IRIS 라이센스가 발급된 경우: 안내 및 파일 링크 제공 */}
+              {/* 이미 IRIS 라이센스가 발급된 경우 */}
               {selectedRow && alreadyHasIris && (
                 <div className="bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-5 space-y-3">
                   <div className="flex items-start gap-2.5">
@@ -401,7 +422,7 @@ export default function IrisUpgradePage() {
                 </div>
               )}
 
-              {/* IRIS 미발급이거나 신규 직접 입력 시: 업그레이드 신청 양식 표시 */}
+              {/* IRIS 미발급이거나 신규 직접 입력 시 */}
               {product && !alreadyHasIris && (
                 <div className="border-t border-slate-200 pt-5 space-y-4">
                   <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3.5 text-xs text-blue-900">
@@ -448,7 +469,6 @@ export default function IrisUpgradePage() {
                     </div>
                   </div>
 
-                  {/* nLO 전용: Number of Cores in the Server (16, 32, 직접입력 선택지) */}
                   {product === 'nLO' && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -582,12 +602,25 @@ export default function IrisUpgradePage() {
                 <input
                   type="email"
                   value={requesterEmail}
-                  onChange={(e) => setRequesterEmail(e.target.value)}
+                  onChange={(e) => {
+                    setRequesterEmail(e.target.value);
+                    if (emailError) setEmailError('');
+                  }}
                   placeholder="name@roche.com"
                   className="w-full px-4 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
                 {emailError && <p className="text-xs text-red-600 mt-1.5">{emailError}</p>}
               </div>
+
+              {/* 예상 수령일 및 긴급 건 체크 독립 박스 */}
+              <ExpectedReceiptBox
+                sourceType="iris_upgrade"
+                productName={product as string}
+                isUrgent={isUrgent}
+                onUrgentChange={setIsUrgent}
+                desiredDate={desiredDate}
+                onDesiredDateChange={setDesiredDate}
+              />
 
               <div className="flex gap-3">
                 <button

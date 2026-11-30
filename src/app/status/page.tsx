@@ -3,19 +3,27 @@
 import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { fetchJsonp } from '@/lib/jsonp';
-import { ADMIN_CHAT_URL } from '@/lib/constants';
+import { ADMIN_CHAT_URL, ALLOWED_EMAIL_DOMAINS } from '@/lib/constants';
+import {
+  getProcessStages,
+  formatExpectedBusinessDaysLabel,
+  parseStageDurations,
+  calculateExpectedReceiptInfo,
+} from '@/lib/schedule';
 import {
   ArrowLeft,
   Search,
   RefreshCw,
   Calendar,
   Building2,
-  Package,
   CheckCircle2,
   Info,
   MessageCircle,
   Activity,
   ChevronRight,
+  AlertTriangle,
+  X,
+  Send,
 } from 'lucide-react';
 
 interface PublicStatusItem {
@@ -50,53 +58,6 @@ const STEP_COLORS = [
   { bg: '#0B41CD', text: '#FFFFFF', border: '#0B41CD' },
   { bg: '#BC36F0', text: '#FFFFFF', border: '#BC36F0' },
 ];
-
-// 사용자 수정 문구 100% 유지
-function getProcessStages(
-  sourceType?: string,
-  productName?: string,
-  smpRequired?: string
-): string[] {
-  if (sourceType === 'change_request') {
-    if (smpRequired === 'No') {
-      return ['신청접수', '글로벌팀 메일문의중', '변경완료'];
-    }
-    if (productName === 'nDP') {
-      return ['신청접수', 'SMP 변경중', '글로벌팀 티켓문의중', '라이센스 수령완료'];
-    }
-    return ['신청접수', 'SMP 변경중', '라이센스 생성중(글로벌팀)', '라이센스 수령완료'];
-  }
-
-  if (sourceType === 'iris_upgrade') {
-    return ['신청접수', '글로벌팀 티켓문의중', '라이센스 수령완료'];
-  }
-
-  if (productName === 'nDP') {
-    return ['신청접수', 'SMP 생성중', '글로벌팀 티켓문의중', '라이센스 수령완료'];
-  }
-  if (productName && ['nQP', 'nM', 'nA'].includes(productName)) {
-    return ['신청접수', 'SMP 생성중', '라이센스 생성중(글로벌팀)', 'REXIS 반영완료'];
-  }
-  return ['신청접수', 'SMP 생성중', '라이센스 생성중(글로벌팀)', '라이센스 수령완료'];
-}
-
-function getDefaultStageDuration(stageName: string): string {
-  if (stageName.includes('완료')) return '';
-  if (stageName === '신청접수') return '1일';
-  if (stageName.includes('SMP')) return '3일';
-  if (stageName.includes('글로벌')) return '7일';
-  return '';
-}
-
-function parseStageDurations(raw?: string): Record<string, string> {
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw);
-    return typeof parsed === 'object' && parsed !== null ? parsed : {};
-  } catch {
-    return {};
-  }
-}
 
 function formatDisplayDate(raw?: string): string {
   if (!raw) return '';
@@ -137,6 +98,26 @@ export default function PublicStatusBoardPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'in_progress' | 'completed'>('all');
 
+  // 긴급 건 신청 모달 상태
+  const [urgentTarget, setUrgentTarget] = useState<{
+    item: PublicStatusItem;
+    resolvedExpectedDate: string;
+  } | null>(null);
+  const [urgentDesiredDate, setUrgentDesiredDate] = useState('');
+  const [urgentEmail, setUrgentEmail] = useState('');
+  const [urgentComment, setUrgentComment] = useState('');
+  const [urgentError, setUrgentError] = useState('');
+  const [isSendingUrgent, setIsSendingUrgent] = useState(false);
+  const [urgentSubmitted, setUrgentSubmitted] = useState(false);
+
+  const todayStr = useMemo(() => {
+    const now = new Date();
+    const yyyy = now.getFullYear();
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const dd = String(now.getDate()).padStart(2, '0');
+    return `${yyyy}-${mm}-${dd}`;
+  }, []);
+
   const fetchPublicStatus = async () => {
     const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
     const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
@@ -167,6 +148,71 @@ export default function PublicStatusBoardPage() {
   useEffect(() => {
     fetchPublicStatus();
   }, []);
+
+  const handleOpenUrgentModal = (item: PublicStatusItem, resolvedExpectedDate: string) => {
+    setUrgentTarget({ item, resolvedExpectedDate });
+    setUrgentDesiredDate('');
+    setUrgentEmail('');
+    setUrgentComment('');
+    setUrgentError('');
+    setUrgentSubmitted(false);
+  };
+
+  const handleUrgentSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!urgentTarget) return;
+    setUrgentError('');
+
+    if (!urgentDesiredDate) {
+      setUrgentError('희망 수령일을 달력에서 선택해주세요.');
+      return;
+    }
+    const trimmedEmail = urgentEmail.trim().toLowerCase();
+    if (!trimmedEmail) {
+      setUrgentError('요청자 메일주소를 입력해주세요.');
+      return;
+    }
+    const isValidDomain = ALLOWED_EMAIL_DOMAINS.some((d) => trimmedEmail.endsWith(d));
+    if (!isValidDomain) {
+      setUrgentError('로슈 메일 주소(@roche.com 등)를 입력해주세요.');
+      return;
+    }
+
+    const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
+    const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
+    if (!url) {
+      setUrgentError('서버 연동 설정이 누락되었습니다.');
+      return;
+    }
+
+    setIsSendingUrgent(true);
+    try {
+      const payload = {
+        id: urgentTarget.item.id,
+        customer_name: urgentTarget.item.customer_name || '',
+        product_name: urgentTarget.item.product_name || '',
+        progress_stage: urgentTarget.item.progress_stage || '',
+        current_expected_date: urgentTarget.resolvedExpectedDate,
+        desired_date: urgentDesiredDate,
+        requester_email: trimmedEmail,
+        comment: urgentComment.trim(),
+      };
+      const encoded = encodeURIComponent(JSON.stringify(payload));
+      const res = await fetchJsonp<{ success?: boolean; error?: string }>(
+        `${url}?type=urgent_request&token=${token}&data=${encoded}`
+      );
+      if (!res.success) {
+        setUrgentError(res.error || '긴급 요청 접수 중 오류가 발생했습니다.');
+      } else {
+        setUrgentSubmitted(true);
+        await fetchPublicStatus();
+      }
+    } catch {
+      setUrgentError('네트워크 오류가 발생했습니다. 잠시 후 다시 시도해주세요.');
+    } finally {
+      setIsSendingUrgent(false);
+    }
+  };
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -228,7 +274,7 @@ export default function PublicStatusBoardPage() {
             </h1>
           </div>
           <p className="text-sm text-slate-600">
-            접수 및 검수가 완료된 라이센스 발급·변경 건의 전체 진행 단계, 단계별 예상 소요기간 및 예상 완료일을 확인할 수 있습니다.
+            접수 및 검수가 완료된 라이센스 발급·변경 건의 전체 진행 단계, 단계별 예상 소요기간 및 예상 수령일을 확인할 수 있습니다.
           </p>
 
           {/* 요약 카운트 바 */}
@@ -304,8 +350,18 @@ export default function PublicStatusBoardPage() {
           <div className="space-y-4">
             {filteredItems.map((item) => {
               const typeBadge = getSourceTypeBadge(item.source_type);
-              const formattedExpectedDate = formatDisplayDate(item.expected_date);
               const formattedRequestDate = formatDisplayDate(item.request_date);
+              const explicitExpectedDate = formatDisplayDate(item.expected_date);
+
+              // 관리자 지정 예상 수령일이 없으면 신청일 + 단계별 영업일 합산으로 자동 계산
+              const autoCalc = calculateExpectedReceiptInfo({
+                sourceType: item.source_type,
+                productName: item.product_name,
+                smpRequired: item.smp_required,
+                baseDate: formattedRequestDate || undefined,
+                stageDurationsJson: item.stage_durations,
+              });
+              const resolvedExpectedDate = explicitExpectedDate || autoCalc.expectedDate;
 
               const stages = getProcessStages(
                 item.source_type,
@@ -317,13 +373,14 @@ export default function PublicStatusBoardPage() {
               const matchedIdx = stages.indexOf(currentStageName);
               const activeIndex = matchedIdx !== -1 ? matchedIdx : 0;
               const isCustomStage = matchedIdx === -1 && currentStageName !== '';
+              const completed = isCompletedStage(currentStageName);
 
               return (
                 <div
                   key={item.id}
                   className="bg-white rounded-2xl border border-slate-200 hover:border-blue-300 p-5 sm:p-6 shadow-2xs transition space-y-4"
                 >
-                  {/* 1. 맨 위: 전체 진행 단계 프로그레스 바 + 단계별 예상 소요기간 + 예상 작업 완료일 */}
+                  {/* 1. 맨 위: 전체 진행 단계 프로그레스 바 + 예상 수령일 + 긴급 건 신청하기 버튼 */}
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5 sm:p-4">
                     <div className="flex-1">
                       <div className="text-[11px] font-semibold text-slate-500 mb-2">
@@ -338,10 +395,10 @@ export default function PublicStatusBoardPage() {
                             stages.length === 3 && idx === 2 ? 3 : Math.min(idx, STEP_COLORS.length - 1);
                           const palette = STEP_COLORS[colorIdx];
 
-                          const durationText =
-                            customDurations[stageLabel] !== undefined
-                              ? customDurations[stageLabel].trim()
-                              : getDefaultStageDuration(stageLabel);
+                          const expectedBizDaysText = formatExpectedBusinessDaysLabel(
+                            customDurations[stageLabel],
+                            stageLabel
+                          );
 
                           return (
                             <div key={stageLabel} className="flex items-center gap-1.5 sm:gap-2">
@@ -368,14 +425,14 @@ export default function PublicStatusBoardPage() {
                                   <span>{stageLabel}</span>
                                 </span>
 
-                                {/* 단계별 예상 소요기간 표시 */}
-                                {durationText && (
+                                {/* '1영업일 예상', '3영업일 예상' 형식 */}
+                                {expectedBizDaysText && (
                                   <span
                                     className={`mt-1 text-[11px] font-medium ${
                                       isPassedOrCurrent ? 'text-slate-700' : 'text-slate-400'
                                     }`}
                                   >
-                                    소요: {durationText}
+                                    {expectedBizDaysText}
                                   </span>
                                 )}
                               </div>
@@ -383,7 +440,7 @@ export default function PublicStatusBoardPage() {
                               {idx < stages.length - 1 && (
                                 <ChevronRight
                                   className={`w-4 h-4 shrink-0 ${
-                                    durationText ? 'mb-4' : ''
+                                    expectedBizDaysText ? 'mb-4' : ''
                                   } ${idx < activeIndex ? 'text-slate-600' : 'text-slate-300'}`}
                                 />
                               )}
@@ -405,25 +462,43 @@ export default function PublicStatusBoardPage() {
                       </div>
                     </div>
 
-                    {/* 예상 작업 완료일 */}
-                    <div className="lg:border-l lg:border-slate-200 lg:pl-4 shrink-0 flex items-center lg:flex-col lg:items-end justify-between pt-2 lg:pt-0 border-t lg:border-t-0 border-slate-200">
-                      <span className="text-[11px] font-semibold text-slate-500">
-                        예상 작업 완료일
-                      </span>
-                      <div className="text-sm font-bold text-slate-900 mt-0.5 flex items-center gap-1.5">
-                        <Calendar className="w-4 h-4 text-blue-600" />
-                        <span>{formattedExpectedDate || '확인 중'}</span>
+                    {/* 예상 수령일 + 긴급 건 신청하기 버튼 */}
+                    <div className="lg:border-l lg:border-slate-200 lg:pl-4 shrink-0 flex flex-row lg:flex-col items-center lg:items-end justify-between gap-2 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-slate-200">
+                      <div className="lg:text-right">
+                        <span className="text-[11px] font-semibold text-slate-500 block">
+                          예상 수령일
+                        </span>
+                        <div className="text-sm font-bold text-slate-900 mt-0.5 flex items-center lg:justify-end gap-1.5">
+                          <Calendar className="w-4 h-4 text-blue-600" />
+                          <span>{resolvedExpectedDate || '확인 중'}</span>
+                        </div>
                       </div>
+
+                      {!completed && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenUrgentModal(item, resolvedExpectedDate)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-xs font-bold transition cursor-pointer"
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5 text-red-600" />
+                          긴급 건 신청하기
+                        </button>
+                      )}
                     </div>
                   </div>
 
-                  {/* 2. 중간: 병원명, 대리점명, 코멘트(안내메모) 및 선택 공개항목 */}
+                  {/* 2. 중간: 병원명 + 제품명(동일 크기), 대리점명, 선택 공개항목 및 코멘트 */}
                   <div className="space-y-2.5">
                     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                      {item.customer_name && (
-                        <h2 className="text-lg font-bold text-slate-900 flex items-center gap-1.5">
+                      {(item.customer_name || item.product_name) && (
+                        <h2 className="text-lg font-bold text-slate-900 flex flex-wrap items-center gap-2">
                           <Building2 className="w-4 h-4 text-slate-400 shrink-0" />
-                          {item.customer_name}
+                          <span>{item.customer_name}</span>
+                          {item.product_name && (
+                            <span className="text-blue-700">
+                              [{item.product_name}]
+                            </span>
+                          )}
                         </h2>
                       )}
                       {item.distributor_name && (
@@ -496,7 +571,7 @@ export default function PublicStatusBoardPage() {
                     )}
                   </div>
 
-                  {/* 3. 맨 아래: 신청유형 / 사업부 / 제품명 / 과금 / 신청일 배지 */}
+                  {/* 3. 맨 아래: 신청유형 / 사업부 / 과금 / 신청일 배지 */}
                   <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
                     {item.source_type !== undefined && (
                       <span
@@ -509,13 +584,6 @@ export default function PublicStatusBoardPage() {
                     {item.division && (
                       <span className="px-2.5 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-700">
                         {item.division}
-                      </span>
-                    )}
-
-                    {item.product_name && (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-slate-900 text-white">
-                        <Package className="w-3 h-3" />
-                        {item.product_name}
                       </span>
                     )}
 
@@ -550,6 +618,117 @@ export default function PublicStatusBoardPage() {
           </a>
         </div>
       </div>
+
+      {/* ===================================================================== */}
+      {/* 현황판 내 긴급 건 신청하기 모달                                       */}
+      {/* ===================================================================== */}
+      {urgentTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-md w-full p-6 relative">
+            <button
+              type="button"
+              onClick={() => setUrgentTarget(null)}
+              className="absolute right-4 top-4 text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-2 mb-1">
+              <AlertTriangle className="w-5 h-5 text-red-600" />
+              <h2 className="text-lg font-bold text-slate-900">긴급 건 신청하기</h2>
+            </div>
+            <p className="text-xs text-slate-600 mb-4">
+              <strong>
+                {urgentTarget.item.customer_name} [{urgentTarget.item.product_name}]
+              </strong>{' '}
+              건의 기존 예상 수령일은 <strong>{urgentTarget.resolvedExpectedDate}</strong>입니다.
+            </p>
+
+            {urgentSubmitted ? (
+              <div className="text-center py-6 space-y-3">
+                <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto" />
+                <p className="font-bold text-slate-900">긴급 건 요청이 접수되었습니다!</p>
+                <p className="text-xs text-slate-600">
+                  담당자와 입력하신 메일 주소로 접수 확인 메일이 발송되었습니다.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setUrgentTarget(null)}
+                  className="mt-2 px-5 py-2 bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium rounded-xl cursor-pointer"
+                >
+                  닫기
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleUrgentSubmit} className="space-y-4 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">
+                    희망 수령일 (YYYY-MM-DD) <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    lang="en-CA"
+                    min={todayStr}
+                    value={urgentDesiredDate}
+                    onChange={(e) => setUrgentDesiredDate(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">
+                    요청자 메일주소 <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="email"
+                    value={urgentEmail}
+                    onChange={(e) => setUrgentEmail(e.target.value)}
+                    placeholder="예: name@roche.com"
+                    className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">
+                    코멘트 <span className="text-slate-400 font-normal">(선택사항)</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={urgentComment}
+                    onChange={(e) => setUrgentComment(e.target.value)}
+                    placeholder="긴급 처리가 필요한 사유를 간단히 적어주세요 (선택)"
+                    className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-red-500"
+                  />
+                </div>
+
+                {urgentError && (
+                  <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 font-medium">
+                    {urgentError}
+                  </div>
+                )}
+
+                <div className="flex gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setUrgentTarget(null)}
+                    className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold rounded-xl"
+                  >
+                    취소
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isSendingUrgent}
+                    className="flex-2 py-2.5 px-5 bg-red-600 hover:bg-red-700 disabled:bg-red-300 text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Send className="w-4 h-4" />
+                    {isSendingUrgent ? '전송 중...' : '긴급 요청 접수하기'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </main>
   );
 }

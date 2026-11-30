@@ -13,6 +13,8 @@ import { fetchJsonp } from '@/lib/jsonp';
 import { fetchCustomerSheetData, type SheetRowParsed } from '@/lib/google-sheets';
 import { CheckCircle2, MessageCircle, Search, ArrowLeft, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
+import ExpectedReceiptBox from '@/components/ExpectedReceiptBox';
+import { calculateExpectedReceiptInfo } from '@/lib/schedule';
 
 const PRODUCT_SIZE_OPTIONS: Record<string, string[]> = {
   nLO: ['S', 'M'],
@@ -46,6 +48,9 @@ export default function NewLicenseApplyPage() {
   const [loadingData, setLoadingData] = useState(false);
   const [mondayLoaded, setMondayLoaded] = useState(false);
   const [sheetLoaded, setSheetLoaded] = useState(false);
+
+  const [isUrgent, setIsUrgent] = useState(false);
+  const [desiredDate, setDesiredDate] = useState('');
 
   // No(직접 검색) 통합 검색어 상태
   const [sheetUnifiedSearch, setSheetUnifiedSearch] = useState('');
@@ -197,8 +202,21 @@ export default function NewLicenseApplyPage() {
       return;
     }
 
+    // [추가 1] 긴급 건 체크 시 희망 수령일 필수 검증
+    if (isUrgent && !desiredDate) {
+      setEmailError('긴급 건으로 체크하신 경우 희망 수령일을 선택해주세요.');
+      return;
+    }
+
     setEmailError('');
     setIsSubmitting(true);
+
+    // [추가 2] 예상 수령일 자동 계산 (제품명 변수는 product, sourceType은 'monday' 또는 'sheets')
+    const currentSourceType = hasMondayInfo === 'yes' ? 'monday' : 'sheets';
+    const { expectedDate } = calculateExpectedReceiptInfo({
+      sourceType: currentSourceType,
+      productName: product,
+    });
 
     const combinedCommentParts: string[] = [];
     if (billingType === '데모' && demoPeriod.trim()) {
@@ -228,6 +246,9 @@ export default function NewLicenseApplyPage() {
       comment: finalComment || null,
       source_type: hasMondayInfo === 'Yes' ? 'monday' : 'sheets',
       requester_email: trimmedEmail,
+      expected_date: expectedDate,
+      is_urgent: isUrgent,
+      desired_date: isUrgent ? desiredDate : '',
     };
 
     try {
@@ -384,6 +405,17 @@ export default function NewLicenseApplyPage() {
             )}
           </div>
 
+         <div className="mt-6">
+          <ExpectedReceiptBox
+            sourceType={hasMondayInfo === 'Yes' ? 'monday' : 'sheets'}
+            productName={product}
+            isUrgent={isUrgent}
+            onUrgentChange={setIsUrgent}
+            desiredDate={desiredDate}
+            onDesiredDateChange={setDesiredDate}
+          />
+        </div>  
+
           <button
             type="button"
             disabled={isSubmitting}
@@ -421,11 +453,10 @@ export default function NewLicenseApplyPage() {
                 key={p}
                 type="button"
                 onClick={() => setProduct(p)}
-                className={`py-2.5 rounded-lg text-sm font-semibold border transition cursor-pointer ${
-                  product === p
+                className={`py-2.5 rounded-lg text-sm font-semibold border transition cursor-pointer ${product === p
                     ? 'bg-blue-600 text-white border-blue-600'
                     : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                }`}
+                  }`}
               >
                 {p}
               </button>
@@ -482,11 +513,10 @@ export default function NewLicenseApplyPage() {
                       setDemoPeriod('');
                     }
                   }}
-                  className={`py-2.5 rounded-lg text-sm font-semibold border transition cursor-pointer ${
-                    billingType === type
+                  className={`py-2.5 rounded-lg text-sm font-semibold border transition cursor-pointer ${billingType === type
                       ? 'bg-blue-600 text-white border-blue-600'
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                  }`}
+                    }`}
                 >
                   {type}
                 </button>
@@ -533,11 +563,10 @@ export default function NewLicenseApplyPage() {
                     setSize('');
                     setIsCustomSize(false);
                   }}
-                  className={`py-2.5 rounded-lg text-sm font-semibold border transition cursor-pointer ${
-                    hasMondayInfo === ans
+                  className={`py-2.5 rounded-lg text-sm font-semibold border transition cursor-pointer ${hasMondayInfo === ans
                       ? 'bg-slate-900 text-white border-slate-900'
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                  }`}
+                    }`}
                 >
                   {ans} ({ans === 'Yes' ? '먼데이닷컴 자동완성' : '직접 검색 입력'})
                 </button>
@@ -694,11 +723,10 @@ export default function NewLicenseApplyPage() {
                           setIsCustomSize(false);
                           setSize(opt);
                         }}
-                        className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${
-                          selected
+                        className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${selected
                             ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                             : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                        }`}
+                          }`}
                       >
                         {opt}
                       </button>
@@ -710,11 +738,10 @@ export default function NewLicenseApplyPage() {
                       if (!isCustomSize) setSize('');
                       setIsCustomSize(true);
                     }}
-                    className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${
-                      isCustomSize
+                    className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${isCustomSize
                         ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                         : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                    }`}
+                      }`}
                   >
                     직접 입력
                   </button>
@@ -879,11 +906,10 @@ export default function NewLicenseApplyPage() {
                     ? '세부 제품명에 해당하는 제품번호를 수기 입력하세요'
                     : ''
                 }
-                className={`w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm ${
-                  !(product === 'nDP' && subProductName.trim().length > 0)
+                className={`w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm ${!(product === 'nDP' && subProductName.trim().length > 0)
                     ? 'bg-slate-100 text-slate-600 cursor-not-allowed'
                     : 'bg-white'
-                }`}
+                  }`}
               />
             </div>
 
@@ -904,11 +930,10 @@ export default function NewLicenseApplyPage() {
                           setIsCustomSize(false);
                           setSize(opt);
                         }}
-                        className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${
-                          selected
+                        className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${selected
                             ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                             : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                        }`}
+                          }`}
                       >
                         {opt}
                       </button>
@@ -920,11 +945,10 @@ export default function NewLicenseApplyPage() {
                       setIsCustomSize(false);
                       setSize('모름');
                     }}
-                    className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${
-                      !isCustomSize && size === '모름'
+                    className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${!isCustomSize && size === '모름'
                         ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                         : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                    }`}
+                      }`}
                   >
                     모름
                   </button>
@@ -934,11 +958,10 @@ export default function NewLicenseApplyPage() {
                       if (!isCustomSize) setSize('');
                       setIsCustomSize(true);
                     }}
-                    className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${
-                      isCustomSize
+                    className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${isCustomSize
                         ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                         : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                    }`}
+                      }`}
                   >
                     직접 입력
                   </button>

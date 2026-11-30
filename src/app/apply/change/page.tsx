@@ -10,6 +10,8 @@ import {
   type ProductType,
 } from '@/lib/constants';
 import { fetchJsonp } from '@/lib/jsonp';
+import ExpectedReceiptBox from '@/components/ExpectedReceiptBox';
+import { calculateExpectedReceiptInfo } from '@/lib/schedule';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -82,6 +84,10 @@ export default function ChangeLicensePage() {
   // 공통 Comment
   const [comment, setComment] = useState('');
 
+  // 긴급 건 및 희망 수령일
+  const [isUrgent, setIsUrgent] = useState(false);
+  const [desiredDate, setDesiredDate] = useState('');
+
   // 제출 및 이메일 검증
   const [requesterEmail, setRequesterEmail] = useState('');
   const [emailError, setEmailError] = useState('');
@@ -147,14 +153,12 @@ export default function ChangeLicensePage() {
     .filter((f) => selectedFields[f.key])
     .map((f) => f.key);
 
-  // nDP 신규 고객명(영문) 특수문자 체크 (영문, 숫자, 공백만 허용)
   const hasInvalidEnChars = useMemo(() => {
     if (!isNdp || !selectedFields['customerNameEn']) return false;
     const val = newValues['customerNameEn'] || '';
     return /[^a-zA-Z0-9\s]/.test(val);
   }, [isNdp, selectedFields, newValues]);
 
-  // nDP SMP number (2~5자리 숫자) 체크
   const isValidSmp = /^\d{2,5}$/.test(smpNumber.trim());
 
   const handleProceedToConfirm = () => {
@@ -213,6 +217,11 @@ export default function ChangeLicensePage() {
       return;
     }
 
+    if (isUrgent && !desiredDate) {
+      setEmailError('긴급 건으로 체크하신 경우 희망 수령일을 선택해주세요.');
+      return;
+    }
+
     setEmailError('');
     setIsSubmitting(true);
 
@@ -226,6 +235,11 @@ export default function ChangeLicensePage() {
     });
 
     const todayDate = new Date().toISOString().slice(0, 10);
+    const { expectedDate } = calculateExpectedReceiptInfo({
+      sourceType: 'change_request',
+      productName: product as string,
+      baseDate: todayDate,
+    });
 
     const payload = {
       request_category: '정보 변경 요청',
@@ -249,6 +263,9 @@ export default function ChangeLicensePage() {
       comment: comment.trim() || null,
       source_type: 'change_request',
       requester_email: trimmedEmail,
+      expected_date: expectedDate,
+      is_urgent: isUrgent,
+      desired_date: isUrgent ? desiredDate : '',
     };
 
     try {
@@ -305,6 +322,8 @@ export default function ChangeLicensePage() {
                 setOldValues({});
                 setNewValues({});
                 setComment('');
+                setIsUrgent(false);
+                setDesiredDate('');
                 setStep('form');
               }}
               className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition"
@@ -881,12 +900,25 @@ export default function ChangeLicensePage() {
                 <input
                   type="email"
                   value={requesterEmail}
-                  onChange={(e) => setRequesterEmail(e.target.value)}
+                  onChange={(e) => {
+                    setRequesterEmail(e.target.value);
+                    if (emailError) setEmailError('');
+                  }}
                   placeholder="name@roche.com"
                   className="w-full px-4 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
                 {emailError && <p className="text-xs text-red-600 mt-1.5">{emailError}</p>}
               </div>
+
+              {/* 예상 수령일 및 긴급 건 체크 독립 박스 */}
+              <ExpectedReceiptBox
+                sourceType="change_request"
+                productName={product as string}
+                isUrgent={isUrgent}
+                onUrgentChange={setIsUrgent}
+                desiredDate={desiredDate}
+                onDesiredDateChange={setDesiredDate}
+              />
 
               <div className="flex gap-3">
                 <button
