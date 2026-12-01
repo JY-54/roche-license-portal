@@ -56,6 +56,18 @@ const TARGET_FORM_OPTIONS = [
     title: '4. 현재 버전 라이센스 파일 요청',
     desc: 'nLO / nPLH Cache 라이센스 파일 재발급 요청',
   },
+  {
+    key: 'current',
+    href: '/apply/current-license',
+    title: '4. 현재 버전 라이센스 파일 요청',
+    desc: 'nLO / nPLH Cache 라이센스 파일 재발급 요청',
+  },
+  {
+    key: 'etc',
+    href: '/apply/etc',
+    title: '5. 기타 (이슈·예외 건 자유 신청)',
+    desc: '1~4번 양식에 해당하지 않는 이슈 내용 자유 기재 후 요청',
+  },
 ];
 
 function getSourceLabel(sourceType?: string): string {
