@@ -12,6 +12,7 @@ import {
 import { fetchJsonp } from '@/lib/jsonp';
 import ExpectedReceiptBox from '@/components/ExpectedReceiptBox';
 import { calculateExpectedReceiptInfo } from '@/lib/schedule';
+import type { ReapplySourceItem } from '@/components/ReapplyModal';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -21,6 +22,7 @@ import {
   FileEdit,
   ShieldAlert,
   RefreshCw,
+  RotateCcw,
 } from 'lucide-react';
 
 interface SheetRow {
@@ -48,11 +50,11 @@ const NDP_FIELDS: { key: NdpFieldKey; label: string }[] = [
 ];
 
 const PRODUCT_SIZE_OPTIONS: Record<string, string[]> = {
-  nLO: ["S", "M"],
-  nPO: ["XS", "S"],
-  nPLH: ["XS", "S", "M"],
-  nQP: ["Plus"],
-  nA: ["Intermediate"],
+  nLO: ['S', 'M'],
+  nPO: ['XS', 'S'],
+  nPLH: ['XS', 'S', 'M'],
+  nQP: ['Plus'],
+  nA: ['Intermediate'],
 };
 
 export default function ChangeLicensePage() {
@@ -80,6 +82,9 @@ export default function ChangeLicensePage() {
   const [smpNumber, setSmpNumber] = useState('');
   const [existingNdpKey, setExistingNdpKey] = useState('');
   const [newLicenseDuration, setNewLicenseDuration] = useState('');
+
+  // 재신청 불러오기 배너
+  const [reapplyBanner, setReapplyBanner] = useState('');
 
   // 공통 Comment
   const [comment, setComment] = useState('');
@@ -110,6 +115,42 @@ export default function ChangeLicensePage() {
       .finally(() => {
         setIsSheetReady(true);
       });
+  }, []);
+
+  // 기존 처리완료 건 불러오기(reapply=1) 초기 데이터 주입
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('reapply') !== '1') return;
+
+    try {
+      const raw = sessionStorage.getItem('reapply_prefill_data');
+      if (!raw) return;
+      const saved: ReapplySourceItem = JSON.parse(raw);
+      sessionStorage.removeItem('reapply_prefill_data');
+
+      const matchedProd = PRODUCTS.find((p) => p === saved.product_name);
+      if (matchedProd) {
+        setProduct(matchedProd);
+      }
+
+      setCustomerName(saved.customer_name || '');
+      setCustomerSearch(saved.customer_name || '');
+      setCustomerCode(saved.customer_code || '');
+      setDistributorName(saved.distributor_name || '');
+      setDistributorCode(saved.distributor_code || '');
+
+      if (saved.customer_name) {
+        setSelectedFields({ customerNameKo: true });
+        setOldValues({ customerNameKo: saved.customer_name });
+      }
+
+      setReapplyBanner(
+        `기존 처리완료 건 [${saved.product_name || '-'}] ${saved.customer_name || ''} 정보를 불러왔습니다. 변경할 항목과 신규 값을 입력한 뒤 제출해주세요.`
+      );
+    } catch {
+      // ignore parse errors
+    }
   }, []);
 
   const filteredSuggestions = useMemo(() => {
@@ -360,6 +401,13 @@ export default function ChangeLicensePage() {
           <p className="text-sm text-slate-600 mb-6">
             제품을 선택한 뒤 변경이 필요한 항목만 체크하여 기존 정보와 신규 정보를 입력해주세요.
           </p>
+
+          {reapplyBanner && step === 'form' && (
+            <div className="mb-6 p-3.5 bg-purple-50 border border-purple-300 rounded-xl flex items-start gap-2.5 text-xs text-purple-950">
+              <RotateCcw className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+              <span className="font-medium">{reapplyBanner}</span>
+            </div>
+          )}
 
           {step === 'form' ? (
             <div className="space-y-6">

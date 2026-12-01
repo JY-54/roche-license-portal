@@ -10,6 +10,7 @@ import {
 import { fetchJsonp } from '@/lib/jsonp';
 import ExpectedReceiptBox from '@/components/ExpectedReceiptBox';
 import { calculateExpectedReceiptInfo } from '@/lib/schedule';
+import type { ReapplySourceItem } from '@/components/ReapplyModal';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -20,6 +21,7 @@ import {
   RefreshCw,
   Plus,
   Trash2,
+  RotateCcw,
 } from 'lucide-react';
 
 interface IrisSheetRow {
@@ -75,6 +77,9 @@ export default function IrisUpgradePage() {
   // 다중 신청 항목 리스트 (기본 1개, 최대 10개)
   const [items, setItems] = useState<UpgradeFormItem[]>(() => [createEmptyItem()]);
 
+  // 재신청 불러오기 배너
+  const [reapplyBanner, setReapplyBanner] = useState('');
+
   // 공통 긴급 건 및 희망 수령일
   const [isUrgent, setIsUrgent] = useState(false);
   const [desiredDate, setDesiredDate] = useState('');
@@ -101,6 +106,102 @@ export default function IrisUpgradePage() {
         setIsSheetReady(true);
       });
   }, []);
+
+  // 재신청 불러오기(reapply=1) 및 4번 폼 직접 전달 파라미터 초기 반영
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+
+    if (params.get('reapply') === '1') {
+      try {
+        const raw = sessionStorage.getItem('reapply_prefill_data');
+        if (!raw) return;
+        const saved: ReapplySourceItem = JSON.parse(raw);
+        sessionStorage.removeItem('reapply_prefill_data');
+
+        const prod: 'nLO' | 'nPLH' | '' =
+          saved.product_name === 'nLO' || saved.product_name === 'nPLH'
+            ? saved.product_name
+            : '';
+        const trimmedCores = (saved.size || '').trim();
+
+        setItems([
+          {
+            ...createEmptyItem(),
+            product: prod,
+            searchQuery: saved.customer_name || '',
+            customerName: saved.customer_name || '',
+            coreSn: saved.customer_code || '',
+            serverCores: prod === 'nLO' ? trimmedCores : '',
+            isCustomCores:
+              prod === 'nLO' &&
+              trimmedCores !== '' &&
+              !NLO_CORE_OPTIONS.includes(trimmedCores),
+          },
+        ]);
+
+        setReapplyBanner(
+          `기존 처리완료 건 [${saved.product_name || '-'}] ${saved.customer_name || ''} 정보를 불러왔습니다. 나머지 필수 항목을 확인·입력한 뒤 제출해주세요.`
+        );
+      } catch {
+        // ignore parse errors
+      }
+      return;
+    }
+
+    // 4번 폼에서 'Yes, IRIS 업그레이드 신청' 클릭으로 넘어온 경우
+    const qProd = params.get('product');
+    if (qProd === 'nLO' || qProd === 'nPLH') {
+      const qCustomer = params.get('customer') || '';
+      const qCoreSn = params.get('coreSn') || '';
+      const qCacheId = params.get('cacheId') || '';
+      const qCores = (params.get('cores') || '').trim();
+
+      setItems([
+        {
+          ...createEmptyItem(),
+          product: qProd,
+          searchQuery: qCustomer,
+          customerName: qCustomer,
+          coreSn: qCoreSn,
+          cacheLicenseId: qCacheId,
+          serverCores: qProd === 'nLO' ? qCores : '',
+          isCustomCores:
+            qProd === 'nLO' && qCores !== '' && !NLO_CORE_OPTIONS.includes(qCores),
+        },
+      ]);
+    }
+  }, []);
+
+  // 시트 데이터 로드 완료 후 첫 번째 항목 자동 매칭 보조
+  useEffect(() => {
+    if (!isSheetReady || irisRows.length === 0) return;
+    setItems((prev) =>
+      prev.map((it, idx) => {
+        if (idx !== 0 || it.selectedRow || !it.product || !it.customerName) return it;
+        const found = irisRows.find(
+          (r) =>
+            r.productCategory === it.product &&
+            (r.endCustomer.trim() === it.customerName.trim() ||
+              (it.coreSn && r.coreSn.trim() === it.coreSn.trim()))
+        );
+        if (!found) return it;
+        const trimmedCores = (found.coresCount || it.serverCores || '').trim();
+        return {
+          ...it,
+          selectedRow: found,
+          customerName: found.endCustomer || it.customerName,
+          coreSn: found.coreSn || it.coreSn,
+          cacheLicenseId: found.cacheLicenseId || it.cacheLicenseId,
+          serverCores: it.product === 'nLO' ? trimmedCores : '',
+          isCustomCores:
+            it.product === 'nLO' &&
+            trimmedCores !== '' &&
+            !NLO_CORE_OPTIONS.includes(trimmedCores),
+        };
+      })
+    );
+  }, [isSheetReady, irisRows]);
 
   const updateItem = (uid: string, patch: Partial<UpgradeFormItem>) => {
     setItems((prev) =>
@@ -314,6 +415,7 @@ export default function IrisUpgradePage() {
                 setItems([createEmptyItem()]);
                 setIsUrgent(false);
                 setDesiredDate('');
+                setReapplyBanner('');
                 setStep('form');
               }}
               className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition cursor-pointer"
@@ -357,6 +459,13 @@ export default function IrisUpgradePage() {
           <p className="text-sm text-slate-600 mb-6">
             병원을 선택하면 기존 IRIS 발급 여부를 먼저 확인해 드리며, 미발급 시 업그레이드를 바로 신청할 수 있습니다.
           </p>
+
+          {reapplyBanner && step === 'form' && (
+            <div className="mb-6 p-3.5 bg-purple-50 border border-purple-300 rounded-xl flex items-start gap-2.5 text-xs text-purple-950">
+              <RotateCcw className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+              <span className="font-medium">{reapplyBanner}</span>
+            </div>
+          )}
 
           {step === 'form' ? (
             <div className="space-y-6">

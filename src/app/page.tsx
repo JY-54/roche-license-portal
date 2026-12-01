@@ -4,6 +4,7 @@ import { fetchJsonp } from '@/lib/jsonp';
 import { useState } from 'react';
 import Link from 'next/link';
 import { REQUEST_TYPES, ADMIN_CHAT_URL, ALLOWED_EMAIL_DOMAINS } from '@/lib/constants';
+import ReapplyModal from '@/components/ReapplyModal';
 import {
   FileText,
   MessageCircle,
@@ -13,10 +14,14 @@ import {
   X,
   Send,
   CheckCircle2,
+  RotateCcw,
 } from 'lucide-react';
 
 export default function HomePage() {
   const [devModalTitle, setDevModalTitle] = useState<string | null>(null);
+
+  // 기존 처리완료 건 불러오기 모달 상태
+  const [isReapplyOpen, setIsReapplyOpen] = useState(false);
 
   // 피드백 제안 모달 상태
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
@@ -85,7 +90,7 @@ export default function HomePage() {
   return (
     <main className="min-h-screen bg-slate-50 flex flex-col justify-between py-10 px-4">
       <div className="max-w-2xl mx-auto w-full">
-        {/* 상단 포털 배너 (아래 간격 mb-6 유지) */}
+        {/* 상단 포털 배너 */}
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 mb-6">
           <span className="inline-block px-3 py-1 bg-blue-50 text-blue-700 text-xs font-semibold rounded-full mb-3">
             Roche Diagnostics Korea
@@ -98,7 +103,7 @@ export default function HomePage() {
           </p>
         </div>
 
-        {/* 좌측: 실시간 진행상황 현황판 / 우측: 포털 개선 아이디어 제안 (1~5번 폼과 동일한 mb-3 간격) */}
+        {/* 좌측: 실시간 진행상황 현황판 / 우측: 기존 처리완료 건 불러오기 (보라색) */}
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <Link
             href="/status"
@@ -109,11 +114,11 @@ export default function HomePage() {
 
           <button
             type="button"
-            onClick={handleOpenFeedback}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-semibold shadow-xs transition cursor-pointer"
+            onClick={() => setIsReapplyOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-300 rounded-xl text-xs font-semibold shadow-xs transition cursor-pointer"
           >
-            <Lightbulb className="w-4 h-4 text-amber-600" />
-            포털 개선 아이디어 및 신규 기능 제안하기
+            <RotateCcw className="w-3.5 h-3.5 text-purple-600" />
+            기존 처리완료 건 불러오기
           </button>
         </div>
 
@@ -177,6 +182,12 @@ export default function HomePage() {
           </div>
         )}
       </div>
+
+      {/* 기존 처리완료 건 불러오기 모달 */}
+      <ReapplyModal
+        isOpen={isReapplyOpen}
+        onClose={() => setIsReapplyOpen(false)}
+      />
 
       {/* 피드백 및 신규 기능 제안 모달 */}
       {isFeedbackOpen && (
@@ -273,7 +284,8 @@ export default function HomePage() {
         </div>
       )}
 
-      <footer className="max-w-2xl mx-auto w-full mt-12 pt-6 border-t border-slate-200 text-center">
+      {/* 하단 푸터: 좌측 관리자에게 문의하기 / 우측 아이디어 제안하기 */}
+      <footer className="max-w-2xl mx-auto w-full mt-12 pt-6 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
         <a
           href={ADMIN_CHAT_URL}
           target="_blank"
@@ -283,6 +295,15 @@ export default function HomePage() {
           <MessageCircle className="w-4 h-4" />
           관리자에게 문의하기 (Google Chat)
         </a>
+
+        <button
+          type="button"
+          onClick={handleOpenFeedback}
+          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-xl text-xs font-semibold shadow-xs transition cursor-pointer"
+        >
+          <Lightbulb className="w-4 h-4 text-amber-600" />
+          포털 개선 아이디어 및 신규 기능 제안하기
+        </button>
       </footer>
     </main>
   );

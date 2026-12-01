@@ -11,6 +11,7 @@ import {
 import { fetchJsonp } from '@/lib/jsonp';
 import ExpectedReceiptBox from '@/components/ExpectedReceiptBox';
 import { calculateExpectedReceiptInfo } from '@/lib/schedule';
+import type { ReapplySourceItem } from '@/components/ReapplyModal';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -22,6 +23,7 @@ import {
   ArrowUpRight,
   Info,
   RefreshCw,
+  RotateCcw,
 } from 'lucide-react';
 
 type TargetProduct = 'nLO' | 'nPLH';
@@ -51,6 +53,14 @@ export default function CurrentLicenseRequestPage() {
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [selectedRow, setSelectedRow] = useState<IrisSheetRow | null>(null);
 
+  // 재신청 불러오기 상태
+  const [reapplyBanner, setReapplyBanner] = useState('');
+  const [pendingReapply, setPendingReapply] = useState<{
+    product: TargetProduct;
+    customerName: string;
+    customerCode: string;
+  } | null>(null);
+
   // Cache 파일 요청 제출용 입력값
   const [comment, setComment] = useState('');
   const [isUrgent, setIsUrgent] = useState(false);
@@ -74,6 +84,61 @@ export default function CurrentLicenseRequestPage() {
         setIsSheetReady(true);
       });
   }, []);
+
+  // 재신청 불러오기(reapply=1) 초기 데이터 주입
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('reapply') !== '1') return;
+
+    try {
+      const raw = sessionStorage.getItem('reapply_prefill_data');
+      if (!raw) return;
+      const saved: ReapplySourceItem = JSON.parse(raw);
+      sessionStorage.removeItem('reapply_prefill_data');
+
+      const prod: TargetProduct | '' =
+        saved.product_name === 'nLO' || saved.product_name === 'nPLH'
+          ? saved.product_name
+          : '';
+
+      if (prod) {
+        setProduct(prod);
+        setPendingReapply({
+          product: prod,
+          customerName: saved.customer_name || '',
+          customerCode: saved.customer_code || '',
+        });
+      }
+
+      setSearchQuery(saved.customer_name || saved.customer_code || '');
+      setShowSuggestions(true);
+      setReapplyBanner(
+        `기존 처리완료 건 [${saved.product_name || '-'}] ${saved.customer_name || ''} 정보를 불러왔습니다. 아래 검색 결과에서 해당 고객을 확인·선택해주세요.`
+      );
+    } catch {
+      // ignore parse errors
+    }
+  }, []);
+
+  // 시트 데이터 로드 후 재신청 대상 행 자동 매칭
+  useEffect(() => {
+    if (!isSheetReady || !pendingReapply || sheetRows.length === 0) return;
+    const found = sheetRows.find(
+      (r) =>
+        r.productCategory === pendingReapply.product &&
+        ((pendingReapply.customerName &&
+          r.endCustomer.trim() === pendingReapply.customerName.trim()) ||
+          (pendingReapply.customerCode &&
+            r.coreSn.trim() === pendingReapply.customerCode.trim()))
+    );
+    if (found) {
+      setSelectedRow(found);
+      setSearchQuery(`${found.endCustomer} | ${found.coreSn} | ${found.cacheLicenseId}`);
+      setShowSuggestions(false);
+    }
+    setPendingReapply(null);
+  }, [isSheetReady, pendingReapply, sheetRows]);
 
   const filteredSuggestions = useMemo(() => {
     if (!product) return [];
@@ -223,6 +288,7 @@ export default function CurrentLicenseRequestPage() {
                 setComment('');
                 setIsUrgent(false);
                 setDesiredDate('');
+                setReapplyBanner('');
                 setStep('search');
               }}
               className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition"
@@ -256,6 +322,13 @@ export default function CurrentLicenseRequestPage() {
           <p className="text-sm text-slate-600 mb-6">
             제품 선택 후 고객명, Core SN 또는 Cache License ID로 검색하시면 현재 IRIS 전환 여부 및 라이센스 파일 링크를 즉시 확인하실 수 있습니다.
           </p>
+
+          {reapplyBanner && (
+            <div className="mb-6 p-3.5 bg-purple-50 border border-purple-300 rounded-xl flex items-start gap-2.5 text-xs text-purple-950">
+              <RotateCcw className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+              <span className="font-medium">{reapplyBanner}</span>
+            </div>
+          )}
 
           <div className="space-y-6">
             {/* 1. 제품 선택 */}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   PRODUCTS,
   PRODUCT_RULES,
@@ -11,10 +11,11 @@ import {
 import { fetchMondayItems, type MondayItemParsed } from '@/lib/monday';
 import { fetchJsonp } from '@/lib/jsonp';
 import { fetchCustomerSheetData, type SheetRowParsed } from '@/lib/google-sheets';
-import { CheckCircle2, MessageCircle, Search, ArrowLeft, RefreshCw } from 'lucide-react';
+import { CheckCircle2, MessageCircle, Search, ArrowLeft, RefreshCw, RotateCcw } from 'lucide-react';
 import Link from 'next/link';
 import ExpectedReceiptBox from '@/components/ExpectedReceiptBox';
 import { calculateExpectedReceiptInfo } from '@/lib/schedule';
+import type { ReapplySourceItem } from '@/components/ReapplyModal';
 
 const PRODUCT_SIZE_OPTIONS: Record<string, string[]> = {
   nLO: ['S', 'M'],
@@ -43,6 +44,10 @@ export default function NewLicenseApplyPage() {
   const [isCustomSize, setIsCustomSize] = useState(false);
   const [englishCustomerName, setEnglishCustomerName] = useState('');
 
+  // 재신청 불러오기 안내 상태
+  const [reapplyBanner, setReapplyBanner] = useState<string>('');
+  const skipProductResetRef = useRef(false);
+
   const [mondayItems, setMondayItems] = useState<MondayItemParsed[]>([]);
   const [sheetRows, setSheetRows] = useState<SheetRowParsed[]>([]);
   const [loadingData, setLoadingData] = useState(false);
@@ -68,8 +73,72 @@ export default function NewLicenseApplyPage() {
 
   const todayDate = new Date().toISOString().split('T')[0];
 
+  // 기존 처리완료 건 불러오기(reapply=1) 초기 데이터 주입
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('reapply') !== '1') return;
+
+    try {
+      const raw = sessionStorage.getItem('reapply_prefill_data');
+      if (!raw) return;
+      const saved: ReapplySourceItem = JSON.parse(raw);
+      sessionStorage.removeItem('reapply_prefill_data');
+
+      const matchedProd = PRODUCTS.find((p) => p === saved.product_name);
+      if (matchedProd) {
+        skipProductResetRef.current = true;
+        setProduct(matchedProd);
+        setProductCode(saved.product_code || PRODUCT_RULES[matchedProd].defaultCode);
+      } else if (saved.product_code) {
+        setProductCode(saved.product_code);
+      }
+
+      if (saved.billing_type === '데모') {
+        setBillingType('데모');
+      } else {
+        setBillingType('과금');
+      }
+
+      setHasMondayInfo('No');
+      setCustomerName(saved.customer_name || '');
+      setCustomerCode(saved.customer_code || '');
+      setDistributorName(saved.distributor_name || '');
+      setDistributorCode(saved.distributor_code || '');
+      setSubProductName(saved.sub_product_name || '');
+      setEnglishCustomerName(
+        saved.english_customer_name
+          ? saved.english_customer_name.replace(/[^a-zA-Z0-9\s]/g, '')
+          : ''
+      );
+
+      if (saved.size && matchedProd) {
+        const trimmedSize = saved.size.trim();
+        setSize(trimmedSize);
+        const opts = PRODUCT_SIZE_OPTIONS[matchedProd] || [];
+        setIsCustomSize(opts.length > 0 && !opts.includes(trimmedSize) && trimmedSize !== '모름');
+      }
+
+      if (saved.customer_name || saved.distributor_name) {
+        setSheetUnifiedSearch(
+          [saved.customer_name, saved.distributor_name].filter(Boolean).join(' | ')
+        );
+      }
+
+      setReapplyBanner(
+        `기존 처리완료 건 [${saved.product_name || '-'}] ${saved.customer_name || ''} 정보를 불러왔습니다. 필요한 부분을 확인·수정한 뒤 제출해주세요.`
+      );
+    } catch {
+      // ignore parse errors
+    }
+  }, []);
+
   useEffect(() => {
     if (!product) return;
+    if (skipProductResetRef.current) {
+      skipProductResetRef.current = false;
+      return;
+    }
     setSubProductName('');
     setLabId('');
     setSize('');
@@ -145,7 +214,6 @@ export default function NewLicenseApplyPage() {
     if (item.productCode) setProductCode(item.productCode);
     if (item.subscriptionFee) setMonthlyFee(item.subscriptionFee);
 
-    // 고객 변경 시 기존 Size 먼저 초기화 후, 새 고객의 Size가 있을 때만 자동 반영
     setSize('');
     setIsCustomSize(false);
     if (product && PRODUCT_RULES[product].requiresSize && item.size && item.size.trim()) {
@@ -202,7 +270,6 @@ export default function NewLicenseApplyPage() {
       return;
     }
 
-    // [추가 1] 긴급 건 체크 시 희망 수령일 필수 검증
     if (isUrgent && !desiredDate) {
       setEmailError('긴급 건으로 체크하신 경우 희망 수령일을 선택해주세요.');
       return;
@@ -211,7 +278,6 @@ export default function NewLicenseApplyPage() {
     setEmailError('');
     setIsSubmitting(true);
 
-    // [추가 2] 예상 수령일 자동 계산 (제품명 변수는 product, sourceType은 'monday' 또는 'sheets')
     const currentSourceType = hasMondayInfo === 'Yes' ? 'monday' : 'sheets';
     const { expectedDate } = calculateExpectedReceiptInfo({
       sourceType: currentSourceType,
@@ -405,16 +471,16 @@ export default function NewLicenseApplyPage() {
             )}
           </div>
 
-         <div className="mt-6">
-          <ExpectedReceiptBox
-            sourceType={hasMondayInfo === 'Yes' ? 'monday' : 'sheets'}
-            productName={product}
-            isUrgent={isUrgent}
-            onUrgentChange={setIsUrgent}
-            desiredDate={desiredDate}
-            onDesiredDateChange={setDesiredDate}
-          />
-        </div>  
+          <div className="mt-6">
+            <ExpectedReceiptBox
+              sourceType={hasMondayInfo === 'Yes' ? 'monday' : 'sheets'}
+              productName={product}
+              isUrgent={isUrgent}
+              onUrgentChange={setIsUrgent}
+              desiredDate={desiredDate}
+              onDesiredDateChange={setDesiredDate}
+            />
+          </div>
 
           <button
             type="button"
@@ -441,6 +507,13 @@ export default function NewLicenseApplyPage() {
         <p className="text-xs font-medium text-blue-700 mb-6">
           지원 제품: nLO, nPO, nPLH, nDP, nQP, nM, nA
         </p>
+
+        {reapplyBanner && (
+          <div className="mb-6 p-3.5 bg-purple-50 border border-purple-300 rounded-xl flex items-start gap-2.5 text-xs text-purple-950">
+            <RotateCcw className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
+            <span className="font-medium">{reapplyBanner}</span>
+          </div>
+        )}
 
         {/* Step 1. 제품 선택 */}
         <section className="mb-6">
