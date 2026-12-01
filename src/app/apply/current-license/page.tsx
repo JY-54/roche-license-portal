@@ -1,20 +1,24 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import {
-  PRODUCT_RULES,
-  ALLOWED_EMAIL_DOMAINS,
-  ADMIN_CHAT_URL,
-} from '@/lib/constants';
+import { PRODUCT_RULES } from '@/lib/constants';
 import { fetchJsonp } from '@/lib/jsonp';
 import ExpectedReceiptBox from '@/components/ExpectedReceiptBox';
 import { calculateExpectedReceiptInfo } from '@/lib/schedule';
-import type { ReapplySourceItem } from '@/components/ReapplyModal';
 import {
-  ArrowLeft,
-  CheckCircle2,
+  DataReadyBadge,
+  ReapplyNoticeBanner,
+  BackToHomeLink,
+  FormFooterContact,
+  SubmitSuccessView,
+} from '@/components/FormCommon';
+import {
+  validateRocheEmail,
+  consumeReapplyPrefillData,
+  submitToAppsScript,
+} from '@/lib/apply-helpers';
+import {
   AlertCircle,
   Search,
   Send,
@@ -22,8 +26,6 @@ import {
   FileKey2,
   ArrowUpRight,
   Info,
-  RefreshCw,
-  RotateCcw,
 } from 'lucide-react';
 
 type TargetProduct = 'nLO' | 'nPLH';
@@ -43,17 +45,13 @@ export default function CurrentLicenseRequestPage() {
   const router = useRouter();
   const [step, setStep] = useState<'search' | 'cache_confirm' | 'submitted'>('search');
 
-  // 1. 제품 선택 (nLO | nPLH)
   const [product, setProduct] = useState<TargetProduct | ''>('');
-
-  // 2. 시트 조회 및 추천 검색
   const [sheetRows, setSheetRows] = useState<IrisSheetRow[]>([]);
   const [isSheetReady, setIsSheetReady] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [selectedRow, setSelectedRow] = useState<IrisSheetRow | null>(null);
 
-  // 재신청 불러오기 상태
   const [reapplyBanner, setReapplyBanner] = useState('');
   const [pendingReapply, setPendingReapply] = useState<{
     product: TargetProduct;
@@ -61,7 +59,6 @@ export default function CurrentLicenseRequestPage() {
     customerCode: string;
   } | null>(null);
 
-  // Cache 파일 요청 제출용 입력값
   const [comment, setComment] = useState('');
   const [isUrgent, setIsUrgent] = useState(false);
   const [desiredDate, setDesiredDate] = useState('');
@@ -80,48 +77,34 @@ export default function CurrentLicenseRequestPage() {
         if (res.rows) setSheetRows(res.rows);
       })
       .catch(() => {})
-      .finally(() => {
-        setIsSheetReady(true);
-      });
+      .finally(() => setIsSheetReady(true));
   }, []);
 
-  // 재신청 불러오기(reapply=1) 초기 데이터 주입
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('reapply') !== '1') return;
+    const saved = consumeReapplyPrefillData();
+    if (!saved) return;
 
-    try {
-      const raw = sessionStorage.getItem('reapply_prefill_data');
-      if (!raw) return;
-      const saved: ReapplySourceItem = JSON.parse(raw);
-      sessionStorage.removeItem('reapply_prefill_data');
+    const prod: TargetProduct | '' =
+      saved.product_name === 'nLO' || saved.product_name === 'nPLH'
+        ? saved.product_name
+        : '';
 
-      const prod: TargetProduct | '' =
-        saved.product_name === 'nLO' || saved.product_name === 'nPLH'
-          ? saved.product_name
-          : '';
-
-      if (prod) {
-        setProduct(prod);
-        setPendingReapply({
-          product: prod,
-          customerName: saved.customer_name || '',
-          customerCode: saved.customer_code || '',
-        });
-      }
-
-      setSearchQuery(saved.customer_name || saved.customer_code || '');
-      setShowSuggestions(true);
-      setReapplyBanner(
-        `기존 처리완료 건 [${saved.product_name || '-'}] ${saved.customer_name || ''} 정보를 불러왔습니다. 아래 검색 결과에서 해당 고객을 확인·선택해주세요.`
-      );
-    } catch {
-      // ignore parse errors
+    if (prod) {
+      setProduct(prod);
+      setPendingReapply({
+        product: prod,
+        customerName: saved.customer_name || '',
+        customerCode: saved.customer_code || '',
+      });
     }
+
+    setSearchQuery(saved.customer_name || saved.customer_code || '');
+    setShowSuggestions(true);
+    setReapplyBanner(
+      `기존 처리완료 건 [${saved.product_name || '-'}] ${saved.customer_name || ''} 정보를 불러왔습니다. 아래 검색 결과에서 해당 고객을 확인·선택해주세요.`
+    );
   }, []);
 
-  // 시트 데이터 로드 후 재신청 대상 행 자동 매칭
   useEffect(() => {
     if (!isSheetReady || !pendingReapply || sheetRows.length === 0) return;
     const found = sheetRows.find(
@@ -189,14 +172,11 @@ export default function CurrentLicenseRequestPage() {
   const handleSubmitCacheRequest = async () => {
     if (!product || !selectedRow) return;
 
-    const trimmedEmail = requesterEmail.trim().toLowerCase();
-    const isValidEmail = ALLOWED_EMAIL_DOMAINS.some((d) => trimmedEmail.endsWith(d));
-
-    if (!trimmedEmail || !isValidEmail) {
-      setEmailError('로슈 메일 주소(@roche.com / @contractors.roche.com / @external.roche.com)만 신청 가능합니다.');
+    const emailCheck = validateRocheEmail(requesterEmail);
+    if (!emailCheck.isValid) {
+      setEmailError(emailCheck.errorMessage);
       return;
     }
-
     if (isUrgent && !desiredDate) {
       setEmailError('긴급 건으로 체크하신 경우 희망 수령일을 선택해주세요.');
       return;
@@ -225,36 +205,21 @@ export default function CurrentLicenseRequestPage() {
       server_cores: selectedRow.coresCount || null,
       comment: comment.trim() || null,
       source_type: 'cache_file_request',
-      requester_email: trimmedEmail,
+      requester_email: emailCheck.trimmedEmail,
       expected_date: expectedDate,
       is_urgent: isUrgent,
       desired_date: isUrgent ? desiredDate : '',
     };
 
     try {
-      const appsScriptUrl = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
-      const appsScriptToken = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
-      if (!appsScriptUrl) {
-        alert('Apps Script URL이 설정되지 않았습니다.');
-        setIsSubmitting(false);
-        return;
-      }
-
-      const encodedData = encodeURIComponent(JSON.stringify(payload));
-      const submitRes = await fetchJsonp<{ success?: boolean; error?: string; id?: string }>(
-        `${appsScriptUrl}?type=submit&token=${appsScriptToken}&data=${encodedData}`
-      );
-
+      const submitRes = await submitToAppsScript(payload);
       if (!submitRes.success) {
-        alert(submitRes.error || '시트 저장 및 메일 발송 중 오류가 발생했습니다.');
-        setIsSubmitting(false);
+        alert(submitRes.error);
         return;
       }
-
       setStep('submitted');
       window.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch (err) {
-      console.error(err);
+    } catch {
       alert('네트워크 오류가 발생했습니다. 다시 시도해주세요.');
     } finally {
       setIsSubmitting(false);
@@ -263,54 +228,28 @@ export default function CurrentLicenseRequestPage() {
 
   if (step === 'submitted') {
     return (
-      <main className="min-h-screen bg-slate-50 py-12 px-4">
-        <div className="max-w-xl mx-auto bg-white rounded-2xl shadow-sm border border-slate-200 p-8 text-center">
-          <CheckCircle2 className="w-14 h-14 text-emerald-600 mx-auto mb-4" />
-          <h1 className="text-2xl font-bold text-slate-900">
-            Cache 버전 라이센스 파일 요청이 접수되었습니다
-          </h1>
-          <p className="text-slate-600 text-sm mt-2">
-            요청 내역이 관리자 시트에 기록되었으며, 담당자에게 알림 메일이 발송되었습니다.
-          </p>
-          <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
-            <Link
-              href="/"
-              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-xl transition"
-            >
-              메인 화면으로 돌아가기
-            </Link>
-            <button
-              type="button"
-              onClick={() => {
-                setProduct('');
-                setSearchQuery('');
-                setSelectedRow(null);
-                setComment('');
-                setIsUrgent(false);
-                setDesiredDate('');
-                setReapplyBanner('');
-                setStep('search');
-              }}
-              className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition"
-            >
-              다른 라이센스 조회하기
-            </button>
-          </div>
-        </div>
-      </main>
+      <SubmitSuccessView
+        title="Cache 버전 라이센스 파일 요청이 접수되었습니다"
+        description="요청 내역이 관리자 시트에 기록되었으며, 담당자에게 알림 메일이 발송되었습니다."
+        secondaryActionLabel="다른 라이센스 조회하기"
+        onSecondaryAction={() => {
+          setProduct('');
+          setSearchQuery('');
+          setSelectedRow(null);
+          setComment('');
+          setIsUrgent(false);
+          setDesiredDate('');
+          setReapplyBanner('');
+          setStep('search');
+        }}
+      />
     );
   }
 
   return (
     <main className="min-h-screen bg-slate-50 py-10 px-4">
       <div className="max-w-2xl mx-auto">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-blue-600 mb-4 font-medium"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          메인으로 돌아가기
-        </Link>
+        <BackToHomeLink />
 
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 sm:p-8">
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 mb-1">
@@ -323,12 +262,7 @@ export default function CurrentLicenseRequestPage() {
             제품 선택 후 고객명, Core SN 또는 Cache License ID로 검색하시면 현재 IRIS 전환 여부 및 라이센스 파일 링크를 즉시 확인하실 수 있습니다.
           </p>
 
-          {reapplyBanner && (
-            <div className="mb-6 p-3.5 bg-purple-50 border border-purple-300 rounded-xl flex items-start gap-2.5 text-xs text-purple-950">
-              <RotateCcw className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
-              <span className="font-medium">{reapplyBanner}</span>
-            </div>
-          )}
+          <ReapplyNoticeBanner message={reapplyBanner} />
 
           <div className="space-y-6">
             {/* 1. 제품 선택 */}
@@ -342,7 +276,7 @@ export default function CurrentLicenseRequestPage() {
                     key={p}
                     type="button"
                     onClick={() => handleProductSelect(p)}
-                    className={`py-3 px-4 rounded-xl text-sm font-bold border transition ${
+                    className={`py-3 px-4 rounded-xl text-sm font-bold border transition cursor-pointer ${
                       product === p
                         ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
                         : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
@@ -364,17 +298,7 @@ export default function CurrentLicenseRequestPage() {
                   <label className="block text-sm font-semibold text-slate-800">
                     2. 고객 및 라이센스 검색 (고객명 / Core SN / Cache License ID) <span className="text-red-500">*</span>
                   </label>
-                  {isSheetReady ? (
-                    <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      검색 준비 완료
-                    </span>
-                  ) : (
-                    <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      검색 준비중...
-                    </span>
-                  )}
+                  <DataReadyBadge isReady={isSheetReady} />
                 </div>
                 <p className="text-xs text-slate-500 mb-2.5">
                   검색 후 아래 추천 목록에서 해당 병원을 클릭해주세요.
@@ -472,7 +396,6 @@ export default function CurrentLicenseRequestPage() {
                 </div>
 
                 {selectedRow.irisUrl ? (
-                  /* Case A: I칼럼에 IRIS 하이퍼링크가 걸려 있는 경우 */
                   <div className="bg-emerald-50 border-2 border-emerald-400 rounded-xl p-5 space-y-3">
                     <div className="flex items-start gap-2.5">
                       <FileKey2 className="w-5 h-5 text-emerald-700 shrink-0 mt-0.5" />
@@ -502,7 +425,6 @@ export default function CurrentLicenseRequestPage() {
                     </a>
                   </div>
                 ) : (
-                  /* Case B: I칼럼에 하이퍼링크가 없는 경우 (Cache 버전) */
                   <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-5 space-y-4">
                     <div className="flex items-start gap-2.5">
                       <Info className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
@@ -520,7 +442,7 @@ export default function CurrentLicenseRequestPage() {
                       <button
                         type="button"
                         onClick={handleGoToIrisUpgrade}
-                        className="py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl shadow-xs inline-flex items-center justify-center gap-1.5 transition"
+                        className="py-3 px-4 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl shadow-xs inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
                       >
                         <span>Yes, IRIS 업그레이드 신청</span>
                         <ArrowUpRight className="w-4 h-4" />
@@ -529,7 +451,7 @@ export default function CurrentLicenseRequestPage() {
                       <button
                         type="button"
                         onClick={() => setStep('cache_confirm')}
-                        className={`py-3 px-4 text-sm font-semibold rounded-xl border transition ${
+                        className={`py-3 px-4 text-sm font-semibold rounded-xl border transition cursor-pointer ${
                           step === 'cache_confirm'
                             ? 'bg-slate-800 text-white border-slate-800'
                             : 'bg-white hover:bg-slate-100 text-slate-800 border-slate-300'
@@ -539,7 +461,6 @@ export default function CurrentLicenseRequestPage() {
                       </button>
                     </div>
 
-                    {/* No 선택 시 나타나는 Cache 파일 요청 접수, 예상 수령일 안내 및 긴급 신청 폼 */}
                     {step === 'cache_confirm' && (
                       <div className="mt-4 pt-4 border-t border-amber-200 bg-white rounded-xl p-4 space-y-4">
                         <h3 className="text-sm font-bold text-slate-900">
@@ -581,7 +502,6 @@ export default function CurrentLicenseRequestPage() {
                           )}
                         </div>
 
-                        {/* 예상 수령일(5영업일 반영) 및 긴급 건 체크 독립 박스 */}
                         <ExpectedReceiptBox
                           sourceType="cache_file_request"
                           productName={product}
@@ -595,7 +515,7 @@ export default function CurrentLicenseRequestPage() {
                           type="button"
                           disabled={isSubmitting}
                           onClick={handleSubmitCacheRequest}
-                          className="w-full py-3 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white text-sm font-semibold rounded-xl shadow-xs inline-flex items-center justify-center gap-2 transition"
+                          className="w-full py-3 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-400 text-white text-sm font-semibold rounded-xl shadow-xs inline-flex items-center justify-center gap-2 transition cursor-pointer"
                         >
                           <Send className="w-4 h-4" />
                           {isSubmitting ? '요청 저장 및 메일 발송 중...' : 'Cache 파일 요청 최종 제출하기'}
@@ -609,16 +529,10 @@ export default function CurrentLicenseRequestPage() {
           </div>
         </div>
 
-        <div className="mt-6 text-center">
-          <a
-            href={ADMIN_CHAT_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-xs text-slate-500 hover:text-blue-600"
-          >
-            문의사항이 있으신가요? 관리자에게 Google Chat으로 문의하기
-          </a>
-        </div>
+        <FormFooterContact
+          text="문의사항이 있으신가요? 관리자에게 Google Chat으로 문의하기"
+          withBorder={false}
+        />
       </div>
     </main>
   );

@@ -5,17 +5,24 @@ import {
   PRODUCTS,
   PRODUCT_RULES,
   ProductType,
-  ALLOWED_EMAIL_DOMAINS,
-  ADMIN_CHAT_URL,
 } from '@/lib/constants';
 import { fetchMondayItems, type MondayItemParsed } from '@/lib/monday';
-import { fetchJsonp } from '@/lib/jsonp';
 import { fetchCustomerSheetData, type SheetRowParsed } from '@/lib/google-sheets';
-import { CheckCircle2, MessageCircle, Search, ArrowLeft, RefreshCw, RotateCcw } from 'lucide-react';
-import Link from 'next/link';
+import { Search, ArrowLeft } from 'lucide-react';
 import ExpectedReceiptBox from '@/components/ExpectedReceiptBox';
 import { calculateExpectedReceiptInfo } from '@/lib/schedule';
-import type { ReapplySourceItem } from '@/components/ReapplyModal';
+import {
+  DataReadyBadge,
+  ReapplyNoticeBanner,
+  BackToHomeLink,
+  FormFooterContact,
+  SubmitSuccessView,
+} from '@/components/FormCommon';
+import {
+  validateRocheEmail,
+  consumeReapplyPrefillData,
+  submitToAppsScript,
+} from '@/lib/apply-helpers';
 
 const PRODUCT_SIZE_OPTIONS: Record<string, string[]> = {
   nLO: ['S', 'M'],
@@ -44,8 +51,7 @@ export default function NewLicenseApplyPage() {
   const [isCustomSize, setIsCustomSize] = useState(false);
   const [englishCustomerName, setEnglishCustomerName] = useState('');
 
-  // 재신청 불러오기 안내 상태
-  const [reapplyBanner, setReapplyBanner] = useState<string>('');
+  const [reapplyBanner, setReapplyBanner] = useState('');
   const skipProductResetRef = useRef(false);
 
   const [mondayItems, setMondayItems] = useState<MondayItemParsed[]>([]);
@@ -57,11 +63,8 @@ export default function NewLicenseApplyPage() {
   const [isUrgent, setIsUrgent] = useState(false);
   const [desiredDate, setDesiredDate] = useState('');
 
-  // No(직접 검색) 통합 검색어 상태
   const [sheetUnifiedSearch, setSheetUnifiedSearch] = useState('');
   const [showSheetSuggestions, setShowSheetSuggestions] = useState(false);
-
-  // Yes(먼데이닷컴) 검색어 상태
   const [mondayCustSearch, setMondayCustSearch] = useState('');
   const [mondayDistSearch, setMondayDistSearch] = useState('');
 
@@ -75,62 +78,47 @@ export default function NewLicenseApplyPage() {
 
   // 기존 처리완료 건 불러오기(reapply=1) 초기 데이터 주입
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('reapply') !== '1') return;
+    const saved = consumeReapplyPrefillData();
+    if (!saved) return;
 
-    try {
-      const raw = sessionStorage.getItem('reapply_prefill_data');
-      if (!raw) return;
-      const saved: ReapplySourceItem = JSON.parse(raw);
-      sessionStorage.removeItem('reapply_prefill_data');
-
-      const matchedProd = PRODUCTS.find((p) => p === saved.product_name);
-      if (matchedProd) {
-        skipProductResetRef.current = true;
-        setProduct(matchedProd);
-        setProductCode(saved.product_code || PRODUCT_RULES[matchedProd].defaultCode);
-      } else if (saved.product_code) {
-        setProductCode(saved.product_code);
-      }
-
-      if (saved.billing_type === '데모') {
-        setBillingType('데모');
-      } else {
-        setBillingType('과금');
-      }
-
-      setHasMondayInfo('No');
-      setCustomerName(saved.customer_name || '');
-      setCustomerCode(saved.customer_code || '');
-      setDistributorName(saved.distributor_name || '');
-      setDistributorCode(saved.distributor_code || '');
-      setSubProductName(saved.sub_product_name || '');
-      setEnglishCustomerName(
-        saved.english_customer_name
-          ? saved.english_customer_name.replace(/[^a-zA-Z0-9\s]/g, '')
-          : ''
-      );
-
-      if (saved.size && matchedProd) {
-        const trimmedSize = saved.size.trim();
-        setSize(trimmedSize);
-        const opts = PRODUCT_SIZE_OPTIONS[matchedProd] || [];
-        setIsCustomSize(opts.length > 0 && !opts.includes(trimmedSize) && trimmedSize !== '모름');
-      }
-
-      if (saved.customer_name || saved.distributor_name) {
-        setSheetUnifiedSearch(
-          [saved.customer_name, saved.distributor_name].filter(Boolean).join(' | ')
-        );
-      }
-
-      setReapplyBanner(
-        `기존 처리완료 건 [${saved.product_name || '-'}] ${saved.customer_name || ''} 정보를 불러왔습니다. 필요한 부분을 확인·수정한 뒤 제출해주세요.`
-      );
-    } catch {
-      // ignore parse errors
+    const matchedProd = PRODUCTS.find((p) => p === saved.product_name);
+    if (matchedProd) {
+      skipProductResetRef.current = true;
+      setProduct(matchedProd);
+      setProductCode(saved.product_code || PRODUCT_RULES[matchedProd].defaultCode);
+    } else if (saved.product_code) {
+      setProductCode(saved.product_code);
     }
+
+    setBillingType(saved.billing_type === '데모' ? '데모' : '과금');
+    setHasMondayInfo('No');
+    setCustomerName(saved.customer_name || '');
+    setCustomerCode(saved.customer_code || '');
+    setDistributorName(saved.distributor_name || '');
+    setDistributorCode(saved.distributor_code || '');
+    setSubProductName(saved.sub_product_name || '');
+    setEnglishCustomerName(
+      saved.english_customer_name
+        ? saved.english_customer_name.replace(/[^a-zA-Z0-9\s]/g, '')
+        : ''
+    );
+
+    if (saved.size && matchedProd) {
+      const trimmedSize = saved.size.trim();
+      setSize(trimmedSize);
+      const opts = PRODUCT_SIZE_OPTIONS[matchedProd] || [];
+      setIsCustomSize(opts.length > 0 && !opts.includes(trimmedSize) && trimmedSize !== '모름');
+    }
+
+    if (saved.customer_name || saved.distributor_name) {
+      setSheetUnifiedSearch(
+        [saved.customer_name, saved.distributor_name].filter(Boolean).join(' | ')
+      );
+    }
+
+    setReapplyBanner(
+      `기존 처리완료 건 [${saved.product_name || '-'}] ${saved.customer_name || ''} 정보를 불러왔습니다. 필요한 부분을 확인·수정한 뒤 제출해주세요.`
+    );
   }, []);
 
   useEffect(() => {
@@ -149,11 +137,7 @@ export default function NewLicenseApplyPage() {
 
   useEffect(() => {
     if (product === 'nDP' && hasMondayInfo === 'No') {
-      if (subProductName.trim().length > 0) {
-        setProductCode('');
-      } else {
-        setProductCode(PRODUCT_RULES.nDP.defaultCode);
-      }
+      setProductCode(subProductName.trim().length > 0 ? '' : PRODUCT_RULES.nDP.defaultCode);
     }
   }, [product, subProductName, hasMondayInfo]);
 
@@ -177,7 +161,6 @@ export default function NewLicenseApplyPage() {
     }
   }, [hasMondayInfo, mondayLoaded, sheetLoaded]);
 
-  // No(직접 검색) 통합 검색 필터링 (고객명 또는 대리점명 기준)
   const filteredSheetRows = useMemo(() => {
     const q = sheetUnifiedSearch.trim().toLowerCase();
     if (!q) return [];
@@ -190,9 +173,7 @@ export default function NewLicenseApplyPage() {
         r.distributorCode.toLowerCase().includes(q)
       ) {
         const key = `${r.customerCode}_${r.customerName}_${r.distributorCode}_${r.distributorName}`;
-        if (!uniqueMap.has(key)) {
-          uniqueMap.set(key, r);
-        }
+        if (!uniqueMap.has(key)) uniqueMap.set(key, r);
       }
       if (uniqueMap.size >= 15) break;
     }
@@ -200,8 +181,7 @@ export default function NewLicenseApplyPage() {
   }, [sheetUnifiedSearch, sheetRows]);
 
   const handleEnglishNameChange = (val: string) => {
-    const sanitized = val.replace(/[^a-zA-Z0-9\s]/g, '');
-    setEnglishCustomerName(sanitized);
+    setEnglishCustomerName(val.replace(/[^a-zA-Z0-9\s]/g, ''));
   };
 
   const selectMondayItem = (item: MondayItemParsed) => {
@@ -216,7 +196,7 @@ export default function NewLicenseApplyPage() {
 
     setSize('');
     setIsCustomSize(false);
-    if (product && PRODUCT_RULES[product].requiresSize && item.size && item.size.trim()) {
+    if (product && PRODUCT_RULES[product].requiresSize && item.size?.trim()) {
       const trimmedSize = item.size.trim();
       setSize(trimmedSize);
       const opts = PRODUCT_SIZE_OPTIONS[product] || [];
@@ -262,14 +242,11 @@ export default function NewLicenseApplyPage() {
   };
 
   const handleFinalSubmit = async () => {
-    const trimmedEmail = requesterEmail.trim().toLowerCase();
-    const isValid = ALLOWED_EMAIL_DOMAINS.some((domain) => trimmedEmail.endsWith(domain));
-
-    if (!trimmedEmail || !isValid) {
+    const emailCheck = validateRocheEmail(requesterEmail);
+    if (!emailCheck.isValid) {
       setEmailError('로슈 메일 주소만 신청 가능합니다.');
       return;
     }
-
     if (isUrgent && !desiredDate) {
       setEmailError('긴급 건으로 체크하신 경우 희망 수령일을 선택해주세요.');
       return;
@@ -288,10 +265,7 @@ export default function NewLicenseApplyPage() {
     if (billingType === '데모' && demoPeriod.trim()) {
       combinedCommentParts.push(`평가기간: ${demoPeriod.trim()}`);
     }
-    if (comment.trim()) {
-      combinedCommentParts.push(comment.trim());
-    }
-    const finalComment = combinedCommentParts.join(' / ');
+    if (comment.trim()) combinedCommentParts.push(comment.trim());
 
     const payload = {
       division: PRODUCT_RULES[product as ProductType].division,
@@ -309,9 +283,9 @@ export default function NewLicenseApplyPage() {
       english_customer_name: product === 'nDP' ? englishCustomerName.trim() : null,
       lab_id: product === 'nQP' ? labId.trim() : null,
       sub_product_name: product === 'nDP' && subProductName.trim() ? subProductName.trim() : null,
-      comment: finalComment || null,
-      source_type: hasMondayInfo === 'Yes' ? 'monday' : 'sheets',
-      requester_email: trimmedEmail,
+      comment: combinedCommentParts.join(' / ') || null,
+      source_type: currentSourceType,
+      requester_email: emailCheck.trimmedEmail,
       expected_date: expectedDate,
       is_urgent: isUrgent,
       desired_date: isUrgent ? desiredDate : '',
@@ -326,30 +300,16 @@ export default function NewLicenseApplyPage() {
       const result = await res.json();
       if (!res.ok) {
         alert(result.error || '신청 처리 중 오류가 발생했습니다.');
-        setIsSubmitting(false);
         return;
       }
 
-      const appsScriptUrl = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
-      const appsScriptToken = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
-      if (!appsScriptUrl) {
-        alert('Apps Script URL이 설정되지 않았습니다.');
-        setIsSubmitting(false);
-        return;
-      }
-
-      const encodedData = encodeURIComponent(JSON.stringify(payload));
-      const submitRes = await fetchJsonp<{ success?: boolean; error?: string; id?: string }>(
-        `${appsScriptUrl}?type=submit&token=${appsScriptToken}&data=${encodedData}`
-      );
+      const submitRes = await submitToAppsScript(payload);
       if (!submitRes.success) {
-        alert(submitRes.error || '시트 저장 및 메일 발송 중 오류가 발생했습니다.');
-        setIsSubmitting(false);
+        alert(submitRes.error);
         return;
       }
 
       setIsSubmitted(true);
-      setIsSubmitting(false);
     } catch {
       alert('네트워크 오류가 발생했습니다.');
     } finally {
@@ -359,22 +319,15 @@ export default function NewLicenseApplyPage() {
 
   if (isSubmitted) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
-        <div className="max-w-md w-full bg-white rounded-2xl shadow-sm border border-slate-200 p-8 text-center">
-          <CheckCircle2 className="w-14 h-14 text-green-600 mx-auto mb-4" />
-          <h2 className="text-xl font-bold text-slate-900">라이센스 신청이 완료되었습니다</h2>
-          <p className="text-sm text-slate-600 mt-2">
+      <SubmitSuccessView
+        title="라이센스 신청이 완료되었습니다"
+        description={
+          <>
             라이센스 관리자에게 알림이 발송되었습니다. 검수 완료 후 입력하신{' '}
             <strong className="text-slate-900">{requesterEmail}</strong> 주소로 회신됩니다.
-          </p>
-          <Link
-            href="/"
-            className="inline-block mt-6 px-6 py-2.5 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700"
-          >
-            메인 화면으로 돌아가기
-          </Link>
-        </div>
-      </div>
+          </>
+        }
+      />
     );
   }
 
@@ -491,7 +444,7 @@ export default function NewLicenseApplyPage() {
             {isSubmitting ? '제출 중...' : '최종 제출하기'}
           </button>
 
-          <FooterContact />
+          <FormFooterContact />
         </div>
       </main>
     );
@@ -500,20 +453,13 @@ export default function NewLicenseApplyPage() {
   return (
     <main className="min-h-screen bg-slate-50 py-10 px-4">
       <div className="max-w-2xl mx-auto bg-white rounded-2xl shadow-sm border border-slate-200 p-8">
-        <Link href="/" className="inline-flex items-center gap-1 text-sm text-slate-500 hover:text-slate-800 mb-4">
-          <ArrowLeft className="w-4 h-4" /> 메인으로
-        </Link>
+        <BackToHomeLink label="메인으로" />
         <h1 className="text-2xl font-bold text-slate-900 mb-1">1. 신규 라이센스 신청</h1>
         <p className="text-xs font-medium text-blue-700 mb-6">
           지원 제품: nLO, nPO, nPLH, nDP, nQP, nM, nA
         </p>
 
-        {reapplyBanner && (
-          <div className="mb-6 p-3.5 bg-purple-50 border border-purple-300 rounded-xl flex items-start gap-2.5 text-xs text-purple-950">
-            <RotateCcw className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
-            <span className="font-medium">{reapplyBanner}</span>
-          </div>
-        )}
+        <ReapplyNoticeBanner message={reapplyBanner} />
 
         {/* Step 1. 제품 선택 */}
         <section className="mb-6">
@@ -526,10 +472,11 @@ export default function NewLicenseApplyPage() {
                 key={p}
                 type="button"
                 onClick={() => setProduct(p)}
-                className={`py-2.5 rounded-lg text-sm font-semibold border transition cursor-pointer ${product === p
+                className={`py-2.5 rounded-lg text-sm font-semibold border transition cursor-pointer ${
+                  product === p
                     ? 'bg-blue-600 text-white border-blue-600'
                     : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                  }`}
+                }`}
               >
                 {p}
               </button>
@@ -586,10 +533,11 @@ export default function NewLicenseApplyPage() {
                       setDemoPeriod('');
                     }
                   }}
-                  className={`py-2.5 rounded-lg text-sm font-semibold border transition cursor-pointer ${billingType === type
+                  className={`py-2.5 rounded-lg text-sm font-semibold border transition cursor-pointer ${
+                    billingType === type
                       ? 'bg-blue-600 text-white border-blue-600'
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                    }`}
+                  }`}
                 >
                   {type}
                 </button>
@@ -636,10 +584,11 @@ export default function NewLicenseApplyPage() {
                     setSize('');
                     setIsCustomSize(false);
                   }}
-                  className={`py-2.5 rounded-lg text-sm font-semibold border transition cursor-pointer ${hasMondayInfo === ans
+                  className={`py-2.5 rounded-lg text-sm font-semibold border transition cursor-pointer ${
+                    hasMondayInfo === ans
                       ? 'bg-slate-900 text-white border-slate-900'
                       : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                    }`}
+                  }`}
                 >
                   {ans} ({ans === 'Yes' ? '먼데이닷컴 자동완성' : '직접 검색 입력'})
                 </button>
@@ -655,17 +604,7 @@ export default function NewLicenseApplyPage() {
               <span>
                 먼데이닷컴 <strong>Pending</strong> 그룹 항목을 실시간으로 검색합니다.
               </span>
-              {!loadingData && mondayLoaded ? (
-                <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  검색 준비 완료
-                </span>
-              ) : (
-                <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  검색 준비중...
-                </span>
-              )}
+              <DataReadyBadge isReady={!loadingData && mondayLoaded} />
             </div>
 
             <div className="relative">
@@ -796,10 +735,11 @@ export default function NewLicenseApplyPage() {
                           setIsCustomSize(false);
                           setSize(opt);
                         }}
-                        className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${selected
+                        className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${
+                          selected
                             ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                             : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                          }`}
+                        }`}
                       >
                         {opt}
                       </button>
@@ -811,10 +751,11 @@ export default function NewLicenseApplyPage() {
                       if (!isCustomSize) setSize('');
                       setIsCustomSize(true);
                     }}
-                    className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${isCustomSize
+                    className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${
+                      isCustomSize
                         ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                         : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                      }`}
+                    }`}
                   >
                     직접 입력
                   </button>
@@ -854,20 +795,9 @@ export default function NewLicenseApplyPage() {
               <span className="font-medium">
                 고객명 또는 대리점명 검색 시 고객번호, 대리점번호 자동완성이 가능합니다.
               </span>
-              {!loadingData && sheetLoaded ? (
-                <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  검색 준비 완료
-                </span>
-              ) : (
-                <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-white text-amber-700 border border-amber-300">
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  검색 준비중...
-                </span>
-              )}
+              <DataReadyBadge isReady={!loadingData && sheetLoaded} />
             </div>
 
-            {/* 통합 검색 입력란 */}
             <div className="relative">
               <label className="block text-sm font-semibold text-slate-800 mb-1">
                 고객명 / 대리점명 통합 검색 <span className="text-red-500">*</span>
@@ -913,7 +843,6 @@ export default function NewLicenseApplyPage() {
               )}
             </div>
 
-            {/* 자동완성 결과 4개 필드 */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">
@@ -979,14 +908,14 @@ export default function NewLicenseApplyPage() {
                     ? '세부 제품명에 해당하는 제품번호를 수기 입력하세요'
                     : ''
                 }
-                className={`w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm ${!(product === 'nDP' && subProductName.trim().length > 0)
+                className={`w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm ${
+                  !(product === 'nDP' && subProductName.trim().length > 0)
                     ? 'bg-slate-100 text-slate-600 cursor-not-allowed'
                     : 'bg-white'
-                  }`}
+                }`}
               />
             </div>
 
-            {/* Size 선택 ('모름' + '직접 입력' 포함) */}
             {product && PRODUCT_RULES[product].requiresSize && PRODUCT_SIZE_OPTIONS[product] && (
               <div>
                 <label className="block text-sm font-semibold text-slate-800 mb-1.5">
@@ -1003,10 +932,11 @@ export default function NewLicenseApplyPage() {
                           setIsCustomSize(false);
                           setSize(opt);
                         }}
-                        className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${selected
+                        className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${
+                          selected
                             ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                             : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                          }`}
+                        }`}
                       >
                         {opt}
                       </button>
@@ -1018,10 +948,11 @@ export default function NewLicenseApplyPage() {
                       setIsCustomSize(false);
                       setSize('모름');
                     }}
-                    className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${!isCustomSize && size === '모름'
+                    className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${
+                      !isCustomSize && size === '모름'
                         ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                         : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                      }`}
+                    }`}
                   >
                     모름
                   </button>
@@ -1031,10 +962,11 @@ export default function NewLicenseApplyPage() {
                       if (!isCustomSize) setSize('');
                       setIsCustomSize(true);
                     }}
-                    className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${isCustomSize
+                    className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${
+                      isCustomSize
                         ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
                         : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                      }`}
+                    }`}
                   >
                     직접 입력
                   </button>
@@ -1093,24 +1025,8 @@ export default function NewLicenseApplyPage() {
           </>
         )}
 
-        <FooterContact />
+        <FormFooterContact />
       </div>
     </main>
-  );
-}
-
-function FooterContact() {
-  return (
-    <div className="mt-8 pt-5 border-t border-slate-200 text-center">
-      <a
-        href={ADMIN_CHAT_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-blue-600 font-medium"
-      >
-        <MessageCircle className="w-4 h-4" />
-        관리자에게 문의하기 (Google Chat)
-      </a>
-    </div>
   );
 }
