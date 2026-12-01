@@ -88,6 +88,9 @@ function getSourceTypeBadge(sourceType?: string) {
   if (sourceType === 'cache_file_request') {
     return { label: 'Cache 파일 요청', color: 'bg-amber-50 text-amber-800 border-amber-200' };
   }
+  if (sourceType === 'etc_reapply') {
+    return { label: '기타 재신청', color: 'bg-rose-50 text-rose-700 border-rose-200' };
+  }
   return { label: '신규 라이센스', color: 'bg-blue-50 text-blue-700 border-blue-200' };
 }
 
