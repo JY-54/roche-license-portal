@@ -9,7 +9,6 @@ import {
 import { fetchMondayItems, type MondayItemParsed } from '@/lib/monday';
 import { fetchCustomerSheetData, type SheetRowParsed } from '@/lib/google-sheets';
 import { Search, ArrowLeft } from 'lucide-react';
-import ExpectedReceiptBox from '@/components/ExpectedReceiptBox';
 import { calculateExpectedReceiptInfo } from '@/lib/schedule';
 import {
   DataReadyBadge,
@@ -17,6 +16,8 @@ import {
   BackToHomeLink,
   FormFooterContact,
   SubmitSuccessView,
+  OptionChipSelector,
+  FinalSubmitSection,
 } from '@/components/FormCommon';
 import {
   validateRocheEmail,
@@ -76,7 +77,6 @@ export default function NewLicenseApplyPage() {
 
   const todayDate = new Date().toISOString().split('T')[0];
 
-  // 기존 처리완료 건 불러오기(reapply=1) 초기 데이터 주입
   useEffect(() => {
     const saved = consumeReapplyPrefillData();
     if (!saved) return;
@@ -348,7 +348,7 @@ export default function NewLicenseApplyPage() {
             입력하신 내용을 확인하신 후 아래 이메일 주소를 입력하여 최종 제출해주세요.
           </p>
 
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 grid grid-cols-3 gap-y-2.5 text-sm">
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 grid grid-cols-3 gap-y-2.5 text-sm mb-6">
             <span className="text-slate-500">사업부 / 제품</span>
             <span className="col-span-2 font-semibold text-slate-900">
               {division} / {product} ({productCode})
@@ -402,47 +402,24 @@ export default function NewLicenseApplyPage() {
             )}
           </div>
 
-          <div className="mt-6">
-            <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-              라이센스를 회신받을 이메일 주소 <span className="text-red-500">*</span>
-            </label>
-            <input
-              type="email"
-              placeholder="name@roche.com"
-              value={requesterEmail}
-              onChange={(e) => {
-                setRequesterEmail(e.target.value);
-                if (emailError) setEmailError('');
-              }}
-              className="w-full px-4 py-2.5 border border-slate-300 rounded-lg text-sm focus:outline-none focus:border-blue-600"
-            />
-            <p className="text-xs text-slate-500 mt-1">
-              허용 도메인: @roche.com, @contractors.roche.com, @external.roche.com
-            </p>
-            {emailError && (
-              <p className="text-xs font-semibold text-red-600 mt-1.5">{emailError}</p>
-            )}
-          </div>
-
-          <div className="mt-6">
-            <ExpectedReceiptBox
-              sourceType={hasMondayInfo === 'Yes' ? 'monday' : 'sheets'}
-              productName={product}
-              isUrgent={isUrgent}
-              onUrgentChange={setIsUrgent}
-              desiredDate={desiredDate}
-              onDesiredDateChange={setDesiredDate}
-            />
-          </div>
-
-          <button
-            type="button"
-            disabled={isSubmitting}
-            onClick={handleFinalSubmit}
-            className="w-full mt-6 py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white font-semibold rounded-xl transition cursor-pointer"
-          >
-            {isSubmitting ? '제출 중...' : '최종 제출하기'}
-          </button>
+          <FinalSubmitSection
+            emailLabel="라이센스를 회신받을 이메일 주소"
+            showDomainHint
+            requesterEmail={requesterEmail}
+            onEmailChange={(val) => {
+              setRequesterEmail(val);
+              if (emailError) setEmailError('');
+            }}
+            emailError={emailError}
+            sourceType={hasMondayInfo === 'Yes' ? 'monday' : 'sheets'}
+            productName={product}
+            isUrgent={isUrgent}
+            onUrgentChange={setIsUrgent}
+            desiredDate={desiredDate}
+            onDesiredDateChange={setDesiredDate}
+            isSubmitting={isSubmitting}
+            onSubmit={handleFinalSubmit}
+          />
 
           <FormFooterContact />
         </div>
@@ -724,51 +701,21 @@ export default function NewLicenseApplyPage() {
                 <label className="block text-sm font-semibold text-slate-800 mb-1.5">
                   Size <span className="text-red-500">*</span>
                 </label>
-                <div className="flex flex-wrap gap-2">
-                  {PRODUCT_SIZE_OPTIONS[product].map((opt) => {
-                    const selected = !isCustomSize && size === opt;
-                    return (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() => {
-                          setIsCustomSize(false);
-                          setSize(opt);
-                        }}
-                        className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${
-                          selected
-                            ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                        }`}
-                      >
-                        {opt}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!isCustomSize) setSize('');
-                      setIsCustomSize(true);
-                    }}
-                    className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${
-                      isCustomSize
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                    }`}
-                  >
-                    직접 입력
-                  </button>
-                </div>
-                {isCustomSize && (
-                  <input
-                    type="text"
-                    placeholder="Size를 직접 입력하세요"
-                    value={size}
-                    onChange={(e) => setSize(e.target.value)}
-                    className="w-full mt-2 px-3.5 py-2 border border-slate-300 rounded-lg text-sm"
-                  />
-                )}
+                <OptionChipSelector
+                  options={PRODUCT_SIZE_OPTIONS[product]}
+                  value={size}
+                  isCustom={isCustomSize}
+                  onSelectOption={(val) => {
+                    setIsCustomSize(false);
+                    setSize(val);
+                  }}
+                  onSelectCustom={() => {
+                    if (!isCustomSize) setSize('');
+                    setIsCustomSize(true);
+                  }}
+                  onChangeCustom={setSize}
+                  customPlaceholder="Size를 직접 입력하세요"
+                />
               </div>
             )}
 
@@ -921,65 +868,22 @@ export default function NewLicenseApplyPage() {
                 <label className="block text-sm font-semibold text-slate-800 mb-1.5">
                   Size <span className="text-red-500">*</span>
                 </label>
-                <div className="flex flex-wrap gap-2">
-                  {PRODUCT_SIZE_OPTIONS[product].map((opt) => {
-                    const selected = !isCustomSize && size === opt;
-                    return (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() => {
-                          setIsCustomSize(false);
-                          setSize(opt);
-                        }}
-                        className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${
-                          selected
-                            ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                        }`}
-                      >
-                        {opt}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsCustomSize(false);
-                      setSize('모름');
-                    }}
-                    className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${
-                      !isCustomSize && size === '모름'
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                    }`}
-                  >
-                    모름
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!isCustomSize) setSize('');
-                      setIsCustomSize(true);
-                    }}
-                    className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors cursor-pointer ${
-                      isCustomSize
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                    }`}
-                  >
-                    직접 입력
-                  </button>
-                </div>
-                {isCustomSize && (
-                  <input
-                    type="text"
-                    placeholder="Size를 직접 입력하세요"
-                    value={size}
-                    onChange={(e) => setSize(e.target.value)}
-                    className="w-full mt-2 px-3.5 py-2 border border-slate-300 rounded-lg text-sm"
-                  />
-                )}
+                <OptionChipSelector
+                  options={PRODUCT_SIZE_OPTIONS[product]}
+                  value={size}
+                  isCustom={isCustomSize}
+                  allowUnknown
+                  onSelectOption={(val) => {
+                    setIsCustomSize(false);
+                    setSize(val);
+                  }}
+                  onSelectCustom={() => {
+                    if (!isCustomSize) setSize('');
+                    setIsCustomSize(true);
+                  }}
+                  onChangeCustom={setSize}
+                  customPlaceholder="Size를 직접 입력하세요"
+                />
               </div>
             )}
 

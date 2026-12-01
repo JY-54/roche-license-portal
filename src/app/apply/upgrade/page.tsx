@@ -1,27 +1,31 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import Link from 'next/link';
-import {
-  PRODUCT_RULES,
-  ALLOWED_EMAIL_DOMAINS,
-  ADMIN_CHAT_URL,
-} from '@/lib/constants';
+import { PRODUCT_RULES } from '@/lib/constants';
 import { fetchJsonp } from '@/lib/jsonp';
-import ExpectedReceiptBox from '@/components/ExpectedReceiptBox';
 import { calculateExpectedReceiptInfo } from '@/lib/schedule';
-import type { ReapplySourceItem } from '@/components/ReapplyModal';
 import {
-  ArrowLeft,
+  DataReadyBadge,
+  ReapplyNoticeBanner,
+  BackToHomeLink,
+  FormFooterContact,
+  SubmitSuccessView,
+  OptionChipSelector,
+  FinalSubmitSection,
+} from '@/components/FormCommon';
+import {
+  validateRocheEmail,
+  consumeReapplyPrefillData,
+  submitToAppsScript,
+} from '@/lib/apply-helpers';
+import {
   CheckCircle2,
   AlertCircle,
   Search,
-  Send,
   ExternalLink,
   RefreshCw,
   Plus,
   Trash2,
-  RotateCcw,
 } from 'lucide-react';
 
 interface IrisSheetRow {
@@ -70,21 +74,15 @@ function createEmptyItem(): UpgradeFormItem {
 
 export default function IrisUpgradePage() {
   const [step, setStep] = useState<'form' | 'confirm' | 'submitted'>('form');
-
   const [irisRows, setIrisRows] = useState<IrisSheetRow[]>([]);
   const [isSheetReady, setIsSheetReady] = useState(false);
 
-  // 다중 신청 항목 리스트 (기본 1개, 최대 10개)
   const [items, setItems] = useState<UpgradeFormItem[]>(() => [createEmptyItem()]);
-
-  // 재신청 불러오기 배너
   const [reapplyBanner, setReapplyBanner] = useState('');
 
-  // 공통 긴급 건 및 희망 수령일
   const [isUrgent, setIsUrgent] = useState(false);
   const [desiredDate, setDesiredDate] = useState('');
 
-  // 제출 및 이메일 검증
   const [requesterEmail, setRequesterEmail] = useState('');
   const [emailError, setEmailError] = useState('');
   const [formError, setFormError] = useState('');
@@ -102,54 +100,40 @@ export default function IrisUpgradePage() {
         if (res.rows) setIrisRows(res.rows);
       })
       .catch(() => {})
-      .finally(() => {
-        setIsSheetReady(true);
-      });
+      .finally(() => setIsSheetReady(true));
   }, []);
 
-  // 재신청 불러오기(reapply=1) 및 4번 폼 직접 전달 파라미터 초기 반영
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const params = new URLSearchParams(window.location.search);
+    const saved = consumeReapplyPrefillData();
+    if (saved) {
+      const prod: 'nLO' | 'nPLH' | '' =
+        saved.product_name === 'nLO' || saved.product_name === 'nPLH'
+          ? saved.product_name
+          : '';
+      const trimmedCores = (saved.size || '').trim();
 
-    if (params.get('reapply') === '1') {
-      try {
-        const raw = sessionStorage.getItem('reapply_prefill_data');
-        if (!raw) return;
-        const saved: ReapplySourceItem = JSON.parse(raw);
-        sessionStorage.removeItem('reapply_prefill_data');
-
-        const prod: 'nLO' | 'nPLH' | '' =
-          saved.product_name === 'nLO' || saved.product_name === 'nPLH'
-            ? saved.product_name
-            : '';
-        const trimmedCores = (saved.size || '').trim();
-
-        setItems([
-          {
-            ...createEmptyItem(),
-            product: prod,
-            searchQuery: saved.customer_name || '',
-            customerName: saved.customer_name || '',
-            coreSn: saved.customer_code || '',
-            serverCores: prod === 'nLO' ? trimmedCores : '',
-            isCustomCores:
-              prod === 'nLO' &&
-              trimmedCores !== '' &&
-              !NLO_CORE_OPTIONS.includes(trimmedCores),
-          },
-        ]);
-
-        setReapplyBanner(
-          `기존 처리완료 건 [${saved.product_name || '-'}] ${saved.customer_name || ''} 정보를 불러왔습니다. 나머지 필수 항목을 확인·입력한 뒤 제출해주세요.`
-        );
-      } catch {
-        // ignore parse errors
-      }
+      setItems([
+        {
+          ...createEmptyItem(),
+          product: prod,
+          searchQuery: saved.customer_name || '',
+          customerName: saved.customer_name || '',
+          coreSn: saved.customer_code || '',
+          serverCores: prod === 'nLO' ? trimmedCores : '',
+          isCustomCores:
+            prod === 'nLO' &&
+            trimmedCores !== '' &&
+            !NLO_CORE_OPTIONS.includes(trimmedCores),
+        },
+      ]);
+      setReapplyBanner(
+        `기존 처리완료 건 [${saved.product_name || '-'}] ${saved.customer_name || ''} 정보를 불러왔습니다. 나머지 필수 항목을 확인·입력한 뒤 제출해주세요.`
+      );
       return;
     }
 
-    // 4번 폼에서 'Yes, IRIS 업그레이드 신청' 클릭으로 넘어온 경우
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
     const qProd = params.get('product');
     if (qProd === 'nLO' || qProd === 'nPLH') {
       const qCustomer = params.get('customer') || '';
@@ -173,7 +157,6 @@ export default function IrisUpgradePage() {
     }
   }, []);
 
-  // 시트 데이터 로드 완료 후 첫 번째 항목 자동 매칭 보조
   useEffect(() => {
     if (!isSheetReady || irisRows.length === 0) return;
     setItems((prev) =>
@@ -238,7 +221,7 @@ export default function IrisUpgradePage() {
   const handleSelectRow = (uid: string, product: 'nLO' | 'nPLH' | '', row: IrisSheetRow) => {
     let nextCores = '';
     let nextIsCustom = false;
-    if (product === 'nLO' && row.coresCount && row.coresCount.trim()) {
+    if (product === 'nLO' && row.coresCount?.trim()) {
       const trimmedCores = row.coresCount.trim();
       nextCores = trimmedCores;
       nextIsCustom = !NLO_CORE_OPTIONS.includes(trimmedCores);
@@ -280,26 +263,22 @@ export default function IrisUpgradePage() {
       const alreadyHasIris = !!(it.selectedRow && (it.selectedRow.irisUrl || it.selectedRow.irisText));
 
       if (!it.product) {
-        setFormError(`[신청 #${num}] 대상 제품(nLO 또는 nPLH)을 선택해주세요.`);
-        return;
+        return setFormError(`[신청 #${num}] 대상 제품(nLO 또는 nPLH)을 선택해주세요.`);
       }
       if (alreadyHasIris) {
-        setFormError(
+        return setFormError(
           `[신청 #${num}] ${it.selectedRow?.endCustomer} 병원은 이미 IRIS 라이센스가 발급되어 있습니다. 해당 항목을 삭제하거나 다른 병원을 선택해주세요.`
         );
-        return;
       }
       if (!it.customerName.trim() || !it.coreSn.trim() || !it.cacheLicenseId.trim()) {
-        setFormError(
+        return setFormError(
           `[신청 #${num}] 병원(고객명), Core SN, Cache License ID를 모두 입력해주세요.`
         );
-        return;
       }
       if (it.product === 'nLO' && !it.serverCores.trim()) {
-        setFormError(
+        return setFormError(
           `[신청 #${num}] Number of Cores in the Server를 선택하거나 입력해주세요.`
         );
-        return;
       }
     }
 
@@ -308,22 +287,13 @@ export default function IrisUpgradePage() {
   };
 
   const handleFinalSubmit = async () => {
-    const trimmedEmail = requesterEmail.trim().toLowerCase();
-    const isValidEmail = ALLOWED_EMAIL_DOMAINS.some((d) => trimmedEmail.endsWith(d));
-    if (!trimmedEmail || !isValidEmail) {
-      setEmailError('로슈 메일 주소(@roche.com / @contractors.roche.com / @external.roche.com)만 신청 가능합니다.');
+    const emailCheck = validateRocheEmail(requesterEmail);
+    if (!emailCheck.isValid) {
+      setEmailError(emailCheck.errorMessage);
       return;
     }
-
     if (isUrgent && !desiredDate) {
       setEmailError('긴급 건으로 체크하신 경우 희망 수령일을 선택해주세요.');
-      return;
-    }
-
-    const appsScriptUrl = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
-    const appsScriptToken = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
-    if (!appsScriptUrl) {
-      alert('Apps Script URL이 설정되지 않았습니다.');
       return;
     }
 
@@ -357,25 +327,15 @@ export default function IrisUpgradePage() {
           server_cores: prod === 'nLO' ? it.serverCores.trim() : null,
           comment: it.comment.trim() || null,
           source_type: 'iris_upgrade',
-          requester_email: trimmedEmail,
+          requester_email: emailCheck.trimmedEmail,
           expected_date: expectedDate,
           is_urgent: isUrgent,
           desired_date: isUrgent ? desiredDate : '',
         };
 
-        const encodedData = encodeURIComponent(JSON.stringify(payload));
-        const submitRes = await fetchJsonp<{ success?: boolean; error?: string }>(
-          `${appsScriptUrl}?type=submit&token=${appsScriptToken}&data=${encodedData}`
-        );
-
+        const submitRes = await submitToAppsScript(payload);
         if (!submitRes.success) {
-          alert(
-            `${i + 1}번째 신청(${it.customerName}) 접수 중 오류가 발생했습니다: ${
-              submitRes.error || '알 수 없는 오류'
-            }`
-          );
-          setIsSubmitting(false);
-          setSubmitProgress('');
+          alert(`${i + 1}번째 신청(${it.customerName}) 접수 중 오류: ${submitRes.error}`);
           return;
         }
       }
@@ -393,38 +353,18 @@ export default function IrisUpgradePage() {
 
   if (step === 'submitted') {
     return (
-      <main className="min-h-screen bg-slate-50 py-12 px-4">
-        <div className="max-w-xl mx-auto bg-white rounded-2xl shadow-sm border border-slate-200 p-8 text-center">
-          <CheckCircle2 className="w-14 h-14 text-emerald-600 mx-auto mb-4" />
-          <h1 className="text-2xl font-bold text-slate-900">
-            Cache → IRIS 업그레이드 신청이 완료되었습니다 (총 {submittedCount}건)
-          </h1>
-          <p className="text-slate-600 text-sm mt-2">
-            입력하신 {submittedCount}건의 정보가 각각 별도의 행으로 관리자 시트에 기록되었으며 담당자에게 알림 메일이 발송되었습니다.
-          </p>
-          <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
-            <Link
-              href="/"
-              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium rounded-xl transition"
-            >
-              메인 화면으로 돌아가기
-            </Link>
-            <button
-              type="button"
-              onClick={() => {
-                setItems([createEmptyItem()]);
-                setIsUrgent(false);
-                setDesiredDate('');
-                setReapplyBanner('');
-                setStep('form');
-              }}
-              className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium rounded-xl transition cursor-pointer"
-            >
-              추가 업그레이드 신청하기
-            </button>
-          </div>
-        </div>
-      </main>
+      <SubmitSuccessView
+        title={`Cache → IRIS 업그레이드 신청이 완료되었습니다 (총 ${submittedCount}건)`}
+        description={`입력하신 ${submittedCount}건의 정보가 각각 별도의 행으로 관리자 시트에 기록되었으며 담당자에게 알림 메일이 발송되었습니다.`}
+        secondaryActionLabel="추가 업그레이드 신청하기"
+        onSecondaryAction={() => {
+          setItems([createEmptyItem()]);
+          setIsUrgent(false);
+          setDesiredDate('');
+          setReapplyBanner('');
+          setStep('form');
+        }}
+      />
     );
   }
 
@@ -433,13 +373,7 @@ export default function IrisUpgradePage() {
   return (
     <main className="min-h-screen bg-slate-50 py-10 px-4">
       <div className="max-w-2xl mx-auto">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-blue-600 mb-4 font-medium"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          메인으로 돌아가기
-        </Link>
+        <BackToHomeLink />
 
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 sm:p-8">
           <div className="flex items-center justify-between gap-2 mb-1">
@@ -460,12 +394,7 @@ export default function IrisUpgradePage() {
             병원을 선택하면 기존 IRIS 발급 여부를 먼저 확인해 드리며, 미발급 시 업그레이드를 바로 신청할 수 있습니다.
           </p>
 
-          {reapplyBanner && step === 'form' && (
-            <div className="mb-6 p-3.5 bg-purple-50 border border-purple-300 rounded-xl flex items-start gap-2.5 text-xs text-purple-950">
-              <RotateCcw className="w-4 h-4 text-purple-600 shrink-0 mt-0.5" />
-              <span className="font-medium">{reapplyBanner}</span>
-            </div>
-          )}
+          {step === 'form' && <ReapplyNoticeBanner message={reapplyBanner} />}
 
           {step === 'form' ? (
             <div className="space-y-6">
@@ -480,7 +409,6 @@ export default function IrisUpgradePage() {
                     key={item.uid}
                     className="border-2 border-slate-200 rounded-2xl p-5 bg-slate-50/40 space-y-5"
                   >
-                    {/* 카드 상단 번호 및 삭제 버튼 */}
                     <div className="flex items-center justify-between border-b border-slate-200 pb-3">
                       <span className="inline-flex items-center gap-2 text-sm font-bold text-slate-900">
                         <span className="w-6 h-6 rounded-full bg-blue-600 text-white text-xs flex items-center justify-center">
@@ -529,24 +457,14 @@ export default function IrisUpgradePage() {
                       </div>
                     </div>
 
-                    {/* 2. 병원 검색 및 IRIS 기존 발급 여부 조회 */}
+                    {/* 2. 병원 검색 */}
                     {item.product && (
                       <div className="border-t border-slate-200 pt-4">
                         <div className="flex items-center justify-between gap-2 mb-2">
                           <label className="block text-sm font-semibold text-slate-800">
                             2. 병원(End Customer) 검색 <span className="text-red-500">*</span>
                           </label>
-                          {isSheetReady ? (
-                            <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              검색 준비 완료
-                            </span>
-                          ) : (
-                            <span className="shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                              검색 준비중...
-                            </span>
-                          )}
+                          <DataReadyBadge isReady={isSheetReady} />
                         </div>
 
                         <div className="relative">
@@ -710,57 +628,27 @@ export default function IrisUpgradePage() {
                             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                               Number of Cores in the Server <span className="text-red-500">*</span>
                             </label>
-                            <div className="flex flex-wrap gap-2">
-                              {NLO_CORE_OPTIONS.map((opt) => {
-                                const selected = !item.isCustomCores && item.serverCores === opt;
-                                return (
-                                  <button
-                                    key={opt}
-                                    type="button"
-                                    onClick={() =>
-                                      updateItem(item.uid, {
-                                        isCustomCores: false,
-                                        serverCores: opt,
-                                      })
-                                    }
-                                    className={`px-4 py-2 rounded-xl text-sm font-semibold border transition cursor-pointer ${
-                                      selected
-                                        ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                                    }`}
-                                  >
-                                    {opt}
-                                  </button>
-                                );
-                              })}
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  updateItem(item.uid, {
-                                    serverCores: !item.isCustomCores ? '' : item.serverCores,
-                                    isCustomCores: true,
-                                  })
-                                }
-                                className={`px-4 py-2 rounded-xl text-sm font-semibold border transition cursor-pointer ${
-                                  item.isCustomCores
-                                    ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                                }`}
-                              >
-                                직접입력
-                              </button>
-                            </div>
-                            {item.isCustomCores && (
-                              <input
-                                type="text"
-                                value={item.serverCores}
-                                onChange={(e) =>
-                                  updateItem(item.uid, { serverCores: e.target.value })
-                                }
-                                placeholder="서버 Core 수를 직접 입력하세요"
-                                className="mt-2 w-full px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-xl"
-                              />
-                            )}
+                            <OptionChipSelector
+                              options={NLO_CORE_OPTIONS}
+                              value={item.serverCores}
+                              isCustom={item.isCustomCores}
+                              onSelectOption={(opt) =>
+                                updateItem(item.uid, {
+                                  isCustomCores: false,
+                                  serverCores: opt,
+                                })
+                              }
+                              onSelectCustom={() =>
+                                updateItem(item.uid, {
+                                  serverCores: !item.isCustomCores ? '' : item.serverCores,
+                                  isCustomCores: true,
+                                })
+                              }
+                              onChangeCustom={(val) =>
+                                updateItem(item.uid, { serverCores: val })
+                              }
+                              customPlaceholder="서버 Core 수를 직접 입력하세요"
+                            />
                           </div>
                         )}
 
@@ -782,7 +670,6 @@ export default function IrisUpgradePage() {
                 );
               })}
 
-              {/* 추가 버튼: '추가 (2/10)' 형태로 다음 추가 번호 표시 */}
               {items.length < MAX_ITEMS && (
                 <button
                   type="button"
@@ -810,7 +697,6 @@ export default function IrisUpgradePage() {
               </button>
             </div>
           ) : (
-            /* 최종 확인 및 이메일 입력 단계 */
             <div className="space-y-6">
               <div className="bg-slate-50 border border-slate-200 rounded-xl p-5 space-y-4 text-sm">
                 <div className="flex items-center justify-between border-b border-slate-200 pb-2">
@@ -869,68 +755,34 @@ export default function IrisUpgradePage() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-sm font-semibold text-slate-800 mb-1.5">
-                  신청자 로슈 이메일 주소 (전체 건 공통 적용) <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="email"
-                  value={requesterEmail}
-                  onChange={(e) => {
-                    setRequesterEmail(e.target.value);
-                    if (emailError) setEmailError('');
-                  }}
-                  placeholder="name@roche.com"
-                  className="w-full px-4 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-                {emailError && <p className="text-xs text-red-600 mt-1.5">{emailError}</p>}
-              </div>
-
-              {/* 예상 수령일 및 긴급 건 체크 독립 박스 */}
-              <ExpectedReceiptBox
+              <FinalSubmitSection
+                emailLabel="신청자 로슈 이메일 주소 (전체 건 공통 적용)"
+                requesterEmail={requesterEmail}
+                onEmailChange={(val) => {
+                  setRequesterEmail(val);
+                  if (emailError) setEmailError('');
+                }}
+                emailError={emailError}
                 sourceType="iris_upgrade"
                 productName={firstProductForBox}
                 isUrgent={isUrgent}
                 onUrgentChange={setIsUrgent}
                 desiredDate={desiredDate}
                 onDesiredDateChange={setDesiredDate}
+                isSubmitting={isSubmitting}
+                submitButtonText={`최종 제출하기 (총 ${items.length}건)`}
+                submittingText={submitProgress || '제출 중...'}
+                onBack={() => setStep('form')}
+                onSubmit={handleFinalSubmit}
               />
-
-              <div className="flex gap-3">
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() => setStep('form')}
-                  className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition cursor-pointer"
-                >
-                  수정하기
-                </button>
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={handleFinalSubmit}
-                  className="flex-2 py-3 px-6 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold rounded-xl shadow-sm inline-flex items-center justify-center gap-2 transition cursor-pointer"
-                >
-                  <Send className="w-4 h-4" />
-                  {isSubmitting
-                    ? submitProgress || '제출 중...'
-                    : `최종 제출하기 (총 ${items.length}건)`}
-                </button>
-              </div>
             </div>
           )}
         </div>
 
-        <div className="mt-6 text-center">
-          <a
-            href={ADMIN_CHAT_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-xs text-slate-500 hover:text-blue-600"
-          >
-            문의사항이 있으신가요? 관리자에게 Google Chat으로 문의하기
-          </a>
-        </div>
+        <FormFooterContact
+          text="문의사항이 있으신가요? 관리자에게 Google Chat으로 문의하기"
+          withBorder={false}
+        />
       </div>
     </main>
   );

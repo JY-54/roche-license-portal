@@ -2,12 +2,14 @@
 
 import Link from 'next/link';
 import { ADMIN_CHAT_URL } from '@/lib/constants';
+import ExpectedReceiptBox from '@/components/ExpectedReceiptBox';
 import {
   CheckCircle2,
   RefreshCw,
   RotateCcw,
   MessageCircle,
   ArrowLeft,
+  Send,
 } from 'lucide-react';
 
 /** 1. 구글 시트 / 먼데이 데이터 로딩 상태 배지 */
@@ -118,5 +120,198 @@ export function SubmitSuccessView({
         </div>
       </div>
     </main>
+  );
+}
+
+/** 6. Size / Server Cores 등 선택 버튼 + '모름' / '직접 입력' 공통 컴포넌트 */
+export function OptionChipSelector({
+  options,
+  value,
+  isCustom,
+  onSelectOption,
+  onSelectCustom,
+  onChangeCustom,
+  allowUnknown = false,
+  customPlaceholder = '직접 입력하세요',
+  activeColor = 'blue',
+  compact = false,
+}: {
+  options: string[];
+  value: string;
+  isCustom: boolean;
+  onSelectOption: (val: string) => void;
+  onSelectCustom: () => void;
+  onChangeCustom: (val: string) => void;
+  allowUnknown?: boolean;
+  customPlaceholder?: string;
+  activeColor?: 'blue' | 'slate';
+  compact?: boolean;
+}) {
+  const activeClass =
+    activeColor === 'slate'
+      ? 'bg-slate-800 border-slate-800 text-white shadow-xs'
+      : 'bg-blue-600 border-blue-600 text-white shadow-xs';
+  const inactiveClass =
+    'bg-white text-slate-700 border-slate-300 hover:bg-slate-50';
+  const sizeClass = compact
+    ? 'px-3 py-1.5 text-xs font-semibold rounded-lg'
+    : 'px-4 py-2 text-sm font-medium rounded-xl';
+
+  return (
+    <div>
+      <div className={`flex flex-wrap ${compact ? 'gap-1.5' : 'gap-2'}`}>
+        {options.map((opt) => {
+          const selected = !isCustom && value === opt;
+          return (
+            <button
+              key={opt}
+              type="button"
+              onClick={() => onSelectOption(opt)}
+              className={`${sizeClass} border transition cursor-pointer ${
+                selected ? activeClass : inactiveClass
+              }`}
+            >
+              {opt}
+            </button>
+          );
+        })}
+
+        {allowUnknown && (
+          <button
+            type="button"
+            onClick={() => onSelectOption('모름')}
+            className={`${sizeClass} border transition cursor-pointer ${
+              !isCustom && value === '모름' ? activeClass : inactiveClass
+            }`}
+          >
+            모름
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={onSelectCustom}
+          className={`${sizeClass} border transition cursor-pointer ${
+            isCustom ? activeClass : inactiveClass
+          }`}
+        >
+          직접 입력
+        </button>
+      </div>
+
+      {isCustom && (
+        <input
+          type="text"
+          placeholder={customPlaceholder}
+          value={value}
+          onChange={(e) => onChangeCustom(e.target.value)}
+          className="w-full mt-2 px-3.5 py-2 bg-white border border-slate-300 rounded-xl text-sm"
+        />
+      )}
+    </div>
+  );
+}
+
+/** 7. 최종 확인 단계 공통 섹션 (이메일 입력 + 예상 수령일 박스 + 수정/제출 버튼) */
+export function FinalSubmitSection({
+  emailLabel = '신청자 로슈 이메일 주소',
+  showDomainHint = false,
+  requesterEmail,
+  onEmailChange,
+  emailError,
+  sourceType,
+  productName,
+  isUrgent,
+  onUrgentChange,
+  desiredDate,
+  onDesiredDateChange,
+  isSubmitting,
+  submitButtonText = '최종 제출하기',
+  submittingText = '제출 중...',
+  onBack,
+  backButtonText = '수정하기',
+  onSubmit,
+}: {
+  emailLabel?: string;
+  showDomainHint?: boolean;
+  requesterEmail: string;
+  onEmailChange: (val: string) => void;
+  emailError: string;
+  sourceType: string;
+  productName: string;
+  isUrgent: boolean;
+  onUrgentChange: (val: boolean) => void;
+  desiredDate: string;
+  onDesiredDateChange: (val: string) => void;
+  isSubmitting: boolean;
+  submitButtonText?: string;
+  submittingText?: string;
+  onBack?: () => void;
+  backButtonText?: string;
+  onSubmit: () => void;
+}) {
+  return (
+    <div className="space-y-6">
+      <div>
+        <label className="block text-sm font-semibold text-slate-800 mb-1.5">
+          {emailLabel} <span className="text-red-500">*</span>
+        </label>
+        <input
+          type="email"
+          value={requesterEmail}
+          onChange={(e) => onEmailChange(e.target.value)}
+          placeholder="name@roche.com"
+          className="w-full px-4 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+        />
+        {showDomainHint && (
+          <p className="text-xs text-slate-500 mt-1">
+            허용 도메인: @roche.com, @contractors.roche.com, @external.roche.com
+          </p>
+        )}
+        {emailError && (
+          <p className="text-xs font-semibold text-red-600 mt-1.5">{emailError}</p>
+        )}
+      </div>
+
+      <ExpectedReceiptBox
+        sourceType={sourceType}
+        productName={productName}
+        isUrgent={isUrgent}
+        onUrgentChange={onUrgentChange}
+        desiredDate={desiredDate}
+        onDesiredDateChange={onDesiredDateChange}
+      />
+
+      {onBack ? (
+        <div className="flex gap-3">
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={onBack}
+            className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition cursor-pointer"
+          >
+            {backButtonText}
+          </button>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={onSubmit}
+            className="flex-2 py-3 px-6 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white font-semibold rounded-xl shadow-sm inline-flex items-center justify-center gap-2 transition cursor-pointer"
+          >
+            <Send className="w-4 h-4" />
+            {isSubmitting ? submittingText : submitButtonText}
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          disabled={isSubmitting}
+          onClick={onSubmit}
+          className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-400 text-white font-semibold rounded-xl transition cursor-pointer"
+        >
+          {isSubmitting ? submittingText : submitButtonText}
+        </button>
+      )}
+    </div>
   );
 }
