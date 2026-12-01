@@ -52,7 +52,7 @@ const TARGET_FORM_OPTIONS = [
   },
   {
     key: 'current',
-    href: '/apply/current',
+    href: '/apply/current-license',
     title: '4. 현재 버전 라이센스 파일 요청',
     desc: 'nLO / nPLH Cache 라이센스 파일 재발급 요청',
   },

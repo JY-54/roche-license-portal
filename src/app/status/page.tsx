@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import { fetchJsonp } from '@/lib/jsonp';
 import { ADMIN_CHAT_URL, ALLOWED_EMAIL_DOMAINS } from '@/lib/constants';
+import ReapplyModal, { ReapplySourceItem } from '@/components/ReapplyModal';
 import {
   getProcessStages,
   formatExpectedBusinessDaysLabel,
@@ -24,6 +25,7 @@ import {
   AlertTriangle,
   X,
   Send,
+  RotateCcw,
 } from 'lucide-react';
 
 interface PublicStatusItem {
@@ -100,6 +102,9 @@ export default function PublicStatusBoardPage() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'in_progress' | 'completed'>('all');
+
+  // 재신청 모달 상태
+  const [reapplyTarget, setReapplyTarget] = useState<ReapplySourceItem | null>(null);
 
   // 긴급 건 신청 모달 상태
   const [urgentTarget, setUrgentTarget] = useState<{
@@ -356,7 +361,6 @@ export default function PublicStatusBoardPage() {
               const formattedRequestDate = formatDisplayDate(item.request_date);
               const explicitExpectedDate = formatDisplayDate(item.expected_date);
 
-              // 관리자 지정 예상 수령일이 없으면 신청일 + 단계별 영업일 합산으로 자동 계산
               const autoCalc = calculateExpectedReceiptInfo({
                 sourceType: item.source_type,
                 productName: item.product_name,
@@ -429,7 +433,6 @@ export default function PublicStatusBoardPage() {
                                   <span>{stageLabel}</span>
                                 </span>
 
-                                {/* '1영업일 예상', '3영업일 예상' 형식 */}
                                 {expectedBizDaysText && (
                                   <span
                                     className={`mt-1 text-[11px] font-medium ${
@@ -491,27 +494,40 @@ export default function PublicStatusBoardPage() {
                     </div>
                   </div>
 
-                  {/* 2. 중간: 병원명 + 제품명(동일 크기), 대리점명, 선택 공개항목 및 코멘트 */}
+                  {/* 2. 중간: 병원명 + 제품명 + 대리점명 행 (우측 끝: 처리완료 시 '재신청' 버튼) */}
                   <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                      {(item.customer_name || item.product_name) && (
-                        <h2 className="text-lg font-bold text-slate-900 flex flex-wrap items-center gap-2">
-                          <Building2 className="w-4 h-4 text-slate-400 shrink-0" />
-                          <span>{item.customer_name}</span>
-                          {item.product_name && (
-                            <span className="text-blue-700">
-                              [{item.product_name}]
-                            </span>
-                          )}
-                        </h2>
-                      )}
-                      {item.distributor_name && (
-                        <span className="text-sm text-slate-600">
-                          대리점:{' '}
-                          <strong className="font-semibold text-slate-800">
-                            {item.distributor_name}
-                          </strong>
-                        </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                        {(item.customer_name || item.product_name) && (
+                          <h2 className="text-lg font-bold text-slate-900 flex flex-wrap items-center gap-2">
+                            <Building2 className="w-4 h-4 text-slate-400 shrink-0" />
+                            <span>{item.customer_name}</span>
+                            {item.product_name && (
+                              <span className="text-blue-700">
+                                [{item.product_name}]
+                              </span>
+                            )}
+                          </h2>
+                        )}
+                        {item.distributor_name && (
+                          <span className="text-sm text-slate-600">
+                            대리점:{' '}
+                            <strong className="font-semibold text-slate-800">
+                              {item.distributor_name}
+                            </strong>
+                          </span>
+                        )}
+                      </div>
+
+                      {completed && (
+                        <button
+                          type="button"
+                          onClick={() => setReapplyTarget(item)}
+                          className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-300 rounded-lg text-xs font-bold transition cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 text-purple-600" />
+                          재신청
+                        </button>
                       )}
                     </div>
 
@@ -622,6 +638,13 @@ export default function PublicStatusBoardPage() {
           </a>
         </div>
       </div>
+
+      {/* 처리 완료 건 재신청 양식 선택 모달 */}
+      <ReapplyModal
+        isOpen={!!reapplyTarget}
+        onClose={() => setReapplyTarget(null)}
+        preselectedItem={reapplyTarget}
+      />
 
       {/* ===================================================================== */}
       {/* 현황판 내 긴급 건 신청하기 모달                                       */}
