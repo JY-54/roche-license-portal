@@ -282,24 +282,24 @@ export default function AdminPage() {
 
   const handlePushToSheetA = async (targetItem: AdminRequestItem, saveEditingFirst = false) => {
     if (!isNewApplyItem(targetItem.source_type)) {
-      alert('1번 신규 라이센스 신청 건만 시트 A에 입력할 수 있습니다.');
+      alert('1번 신규 라이센스 신청 건만 Sales Posting에 입력할 수 있습니다.');
       return;
     }
     if (!targetItem.is_public) {
-      alert('먼저 검수 완료(현황판 공개 승인 ON) 상태로 승인한 뒤 시트 A에 입력해주세요.');
+      alert('먼저 검수 완료(현황판 공개 승인 ON) 상태로 승인한 뒤 Sales Posting에 입력해주세요.');
       return;
     }
     if (targetItem.sheet_a_pushed_at) {
-      alert(`이미 시트 A에 입력된 건입니다. (${targetItem.sheet_a_pushed_at})`);
+      alert(`이미 Sales Posting에 입력된 건입니다. (${targetItem.sheet_a_pushed_at})`);
       return;
     }
 
     const ok = confirm(
-      `[${targetItem.product_name}] ${targetItem.customer_name} 건을\n시트 A ('라이센스요청(SMP)' 탭)에 자동 입력하시겠습니까?`
+      `[${targetItem.product_name}] ${targetItem.customer_name} 건을\nSales Posting ('라이센스요청(SMP)' 탭)에 자동 입력하시겠습니까?`
     );
     if (!ok) return;
 
-    // 모달 안에서 수정한 내용(월금액, Size 등)이 있다면 먼저 원본 시트에 저장 후 시트 A에 반영
+    // 모달 안에서 수정한 내용(월금액, Size 등)이 있다면 먼저 원본 시트에 저장 후 Sales Posting에 반영
     if (saveEditingFirst && editingItem && editingItem.id === targetItem.id) {
       const saved = await handleSaveEdit(false);
       if (!saved) return;
@@ -320,7 +320,7 @@ export default function AdminPage() {
         `${url}?type=push_sheet_a&token=${token}&admin_pw=${encodeURIComponent(adminPw)}&id=${encodeURIComponent(targetItem.id)}`
       );
       if (!res.success) {
-        alert(res.error || '시트 A 입력 중 오류가 발생했습니다.');
+        alert(res.error || 'Sales Posting 입력 중 오류가 발생했습니다.');
         return;
       }
 
@@ -334,7 +334,7 @@ export default function AdminPage() {
         setEditingItem((prev) => (prev ? { ...prev, sheet_a_pushed_at: pushedTime } : null));
       }
       alert(
-        `시트 A ('라이센스요청(SMP)' 탭 ${res.insertedRow || ''}행)에 정상 입력되었습니다.`
+        `Sales Posting ('라이센스요청(SMP)' 탭 ${res.insertedRow || ''}행)에 정상 입력되었습니다.`
       );
     } catch {
       alert('네트워크 오류가 발생했습니다.');
@@ -473,7 +473,7 @@ export default function AdminPage() {
                 </h1>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                접수된 신청 건을 검수·수정한 뒤 <strong>현황판 공개 승인</strong>을 켜면 직원용 진행상황 현황판에 게시되며, 1번 신규 신청 건은 <strong>시트 A(SMP)</strong>에 자동 입력할 수 있습니다.
+                접수된 신청 건을 검수·수정한 뒤 <strong>현황판 공개 승인</strong>을 켜면 직원용 진행상황 현황판에 게시되며, 1번 신규 신청 건은 <strong>Sales Posting(SMP)</strong>에 자동 입력할 수 있습니다.
               </p>
             </div>
 
@@ -598,7 +598,7 @@ export default function AdminPage() {
 
                         {eligibleForSheetA && item.sheet_a_pushed_at && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200">
-                            <CheckCircle2 className="w-3 h-3" /> 시트 A 입력완료 ({item.sheet_a_pushed_at})
+                            <CheckCircle2 className="w-3 h-3" /> Sales Posting 입력완료 ({item.sheet_a_pushed_at})
                           </span>
                         )}
                       </div>
@@ -627,7 +627,7 @@ export default function AdminPage() {
                               ? `이미 입력됨 (${item.sheet_a_pushed_at})`
                               : !item.is_public
                                 ? '검수 완료(공개 승인 ON) 후 활성화됩니다'
-                                : '시트 A(라이센스요청(SMP))에 자동 입력'
+                                : 'Sales Posting(라이센스요청(SMP))에 자동 입력'
                           }
                           className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold rounded-xl border transition ${
                             item.sheet_a_pushed_at
@@ -641,8 +641,8 @@ export default function AdminPage() {
                           {pushingSheetAId === item.id
                             ? '입력 중...'
                             : item.sheet_a_pushed_at
-                              ? '시트 A 입력됨'
-                              : '시트 A(SMP) 입력'}
+                              ? 'Sales Posting 입력됨'
+                              : 'Sales Posting (SMP) 입력'}
                         </button>
                       )}
 
@@ -705,7 +705,7 @@ export default function AdminPage() {
                     현황판 공개 승인 여부
                   </div>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    켜짐(ON) 상태로 저장해야만 일반 직원용 진행상황 현황판에 노출되며, 시트 A 입력 버튼이 활성화됩니다.
+                    켜짐(ON) 상태로 저장해야만 일반 직원용 진행상황 현황판에 노출되며, Sales Posting 입력 버튼이 활성화됩니다.
                   </p>
                 </div>
                 <button
@@ -723,19 +723,19 @@ export default function AdminPage() {
                 </button>
               </div>
 
-              {/* 1-2. [1번 신규 신청 전용] 시트 A ('라이센스요청(SMP)') 자동 입력 패널 */}
+              {/* 1-2. [1번 신규 신청 전용] Sales Posting ('라이센스요청(SMP)') 자동 입력 패널 */}
               {isNewApplyItem(editingItem.source_type) && (
                 <div className="p-4 rounded-xl border border-teal-200 bg-teal-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <div className="font-bold text-sm text-teal-950 flex items-center gap-1.5">
                       <FileSpreadsheet className="w-4 h-4 text-teal-700" />
-                      시트 A (라이센스요청(SMP)) 자동 입력
+                      Sales Posting (라이센스요청(SMP)) 자동 입력
                     </div>
                     <p className="text-xs text-teal-800 mt-0.5">
                       {editingItem.sheet_a_pushed_at
                         ? `입력 완료됨 (${editingItem.sheet_a_pushed_at}) — 중복 입력이 차단되어 있습니다.`
                         : editingItem.is_public
-                          ? '검수가 완료되었습니다. 아래 버튼을 누르면 수정사항 저장 후 시트 A에 자동 기입됩니다.'
+                          ? '검수가 완료되었습니다. 아래 버튼을 누르면 수정사항 저장 후 Sales Posting에 자동 기입됩니다.'
                           : '상단 공개 승인을 ON으로 전환한 뒤 클릭할 수 있습니다.'}
                     </p>
                   </div>
@@ -759,10 +759,10 @@ export default function AdminPage() {
                   >
                     <FileSpreadsheet className="w-4 h-4" />
                     {pushingSheetAId === editingItem.id
-                      ? '시트 A 입력 중...'
+                      ? 'Sales Posting 입력 중...'
                       : editingItem.sheet_a_pushed_at
-                        ? '시트 A 입력완료'
-                        : '시트 A에 자동 입력'}
+                        ? 'Sales Posting 입력완료'
+                        : 'Sales Posting에 자동 입력'}
                   </button>
                 </div>
               )}
