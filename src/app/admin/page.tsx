@@ -18,6 +18,7 @@ import {
   ArrowLeft,
   Calendar,
   SlidersHorizontal,
+  FileSpreadsheet,
 } from 'lucide-react';
 
 export interface AdminRequestItem {
@@ -48,6 +49,7 @@ export interface AdminRequestItem {
   admin_public_note: string;
   smp_required: string;
   stage_durations: string;
+  sheet_a_pushed_at?: string;
 }
 
 function getProcessStages(
@@ -128,6 +130,10 @@ function getFormTypeLabel(sourceType: string): { label: string; isStatusTarget: 
   return { label: '1. 신규 신청', isStatusTarget: true };
 }
 
+function isNewApplyItem(sourceType: string): boolean {
+  return sourceType === 'monday' || sourceType === 'sheets';
+}
+
 const PUBLIC_FIELD_OPTIONS: { key: string; label: string; defaultChecked: boolean }[] = [
   { key: 'request_date', label: '신청일', defaultChecked: true },
   { key: 'source_type', label: '신청 유형 (신규/변경/IRIS)', defaultChecked: true },
@@ -160,6 +166,7 @@ export default function AdminPage() {
 
   const [editingItem, setEditingItem] = useState<AdminRequestItem | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [pushingSheetAId, setPushingSheetAId] = useState<string | null>(null);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [newRecord, setNewRecord] = useState({
@@ -238,11 +245,11 @@ export default function AdminPage() {
     });
   }, [items, searchQuery, filterMode]);
 
-  const handleSaveEdit = async () => {
-    if (!editingItem) return;
+  const handleSaveEdit = async (closeAfterSave = true): Promise<boolean> => {
+    if (!editingItem) return false;
     const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
     const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
-    if (!url) return;
+    if (!url) return false;
 
     setIsSaving(true);
     try {
@@ -256,16 +263,83 @@ export default function AdminPage() {
       );
       if (!res.success) {
         alert(res.error || '저장 중 오류가 발생했습니다.');
-      } else {
-        setItems((prev) =>
-          prev.map((it) => (it.id === editingItem.id ? { ...payload } : it))
-        );
+        return false;
+      }
+      setItems((prev) =>
+        prev.map((it) => (it.id === editingItem.id ? { ...payload } : it))
+      );
+      if (closeAfterSave) {
         setEditingItem(null);
       }
+      return true;
+    } catch {
+      alert('네트워크 오류가 발생했습니다.');
+      return false;
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handlePushToSheetA = async (targetItem: AdminRequestItem, saveEditingFirst = false) => {
+    if (!isNewApplyItem(targetItem.source_type)) {
+      alert('1번 신규 라이센스 신청 건만 시트 A에 입력할 수 있습니다.');
+      return;
+    }
+    if (!targetItem.is_public) {
+      alert('먼저 검수 완료(현황판 공개 승인 ON) 상태로 승인한 뒤 시트 A에 입력해주세요.');
+      return;
+    }
+    if (targetItem.sheet_a_pushed_at) {
+      alert(`이미 시트 A에 입력된 건입니다. (${targetItem.sheet_a_pushed_at})`);
+      return;
+    }
+
+    const ok = confirm(
+      `[${targetItem.product_name}] ${targetItem.customer_name} 건을\n시트 A ('라이센스요청(SMP)' 탭)에 자동 입력하시겠습니까?`
+    );
+    if (!ok) return;
+
+    // 모달 안에서 수정한 내용(월금액, Size 등)이 있다면 먼저 원본 시트에 저장 후 시트 A에 반영
+    if (saveEditingFirst && editingItem && editingItem.id === targetItem.id) {
+      const saved = await handleSaveEdit(false);
+      if (!saved) return;
+    }
+
+    const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
+    const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
+    if (!url) return;
+
+    setPushingSheetAId(targetItem.id);
+    try {
+      const res = await fetchJsonp<{
+        success?: boolean;
+        pushedAt?: string;
+        insertedRow?: number;
+        error?: string;
+      }>(
+        `${url}?type=push_sheet_a&token=${token}&admin_pw=${encodeURIComponent(adminPw)}&id=${encodeURIComponent(targetItem.id)}`
+      );
+      if (!res.success) {
+        alert(res.error || '시트 A 입력 중 오류가 발생했습니다.');
+        return;
+      }
+
+      const pushedTime = res.pushedAt || '입력완료';
+      setItems((prev) =>
+        prev.map((it) =>
+          it.id === targetItem.id ? { ...it, sheet_a_pushed_at: pushedTime } : it
+        )
+      );
+      if (editingItem && editingItem.id === targetItem.id) {
+        setEditingItem((prev) => (prev ? { ...prev, sheet_a_pushed_at: pushedTime } : null));
+      }
+      alert(
+        `시트 A ('라이센스요청(SMP)' 탭 ${res.insertedRow || ''}행)에 정상 입력되었습니다.`
+      );
     } catch {
       alert('네트워크 오류가 발생했습니다.');
     } finally {
-      setIsSaving(false);
+      setPushingSheetAId(null);
     }
   };
 
@@ -399,7 +473,7 @@ export default function AdminPage() {
                 </h1>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                접수된 신청 건을 검수·수정한 뒤 <strong>현황판 공개 승인</strong>을 켜면 직원용 진행상황 현황판에 게시됩니다.
+                접수된 신청 건을 검수·수정한 뒤 <strong>현황판 공개 승인</strong>을 켜면 직원용 진행상황 현황판에 게시되며, 1번 신규 신청 건은 <strong>시트 A(SMP)</strong>에 자동 입력할 수 있습니다.
               </p>
             </div>
 
@@ -476,6 +550,10 @@ export default function AdminPage() {
           ) : (
             filteredItems.map((item) => {
               const formMeta = getFormTypeLabel(item.source_type);
+              const eligibleForSheetA = isNewApplyItem(item.source_type);
+              const canClickSheetA =
+                eligibleForSheetA && item.is_public && !item.sheet_a_pushed_at;
+
               return (
                 <div
                   key={item.id}
@@ -517,6 +595,12 @@ export default function AdminPage() {
                             <Calendar className="w-3 h-3" /> 예상완료: {formatInputDate(item.expected_date)}
                           </span>
                         )}
+
+                        {eligibleForSheetA && item.sheet_a_pushed_at && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200">
+                            <CheckCircle2 className="w-3 h-3" /> 시트 A 입력완료 ({item.sheet_a_pushed_at})
+                          </span>
+                        )}
                       </div>
 
                       <div className="text-base font-bold text-slate-900">
@@ -532,7 +616,36 @@ export default function AdminPage() {
                       </div>
                     </div>
 
-                    <div className="shrink-0">
+                    <div className="shrink-0 flex flex-wrap items-center gap-2">
+                      {eligibleForSheetA && (
+                        <button
+                          type="button"
+                          disabled={!canClickSheetA || pushingSheetAId === item.id}
+                          onClick={() => handlePushToSheetA(item, false)}
+                          title={
+                            item.sheet_a_pushed_at
+                              ? `이미 입력됨 (${item.sheet_a_pushed_at})`
+                              : !item.is_public
+                                ? '검수 완료(공개 승인 ON) 후 활성화됩니다'
+                                : '시트 A(라이센스요청(SMP))에 자동 입력'
+                          }
+                          className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold rounded-xl border transition ${
+                            item.sheet_a_pushed_at
+                              ? 'bg-teal-50 text-teal-700 border-teal-200 cursor-not-allowed'
+                              : canClickSheetA
+                                ? 'bg-teal-600 hover:bg-teal-700 text-white border-teal-600 cursor-pointer shadow-2xs'
+                                : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                          }`}
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
+                          {pushingSheetAId === item.id
+                            ? '입력 중...'
+                            : item.sheet_a_pushed_at
+                              ? '시트 A 입력됨'
+                              : '시트 A(SMP) 입력'}
+                        </button>
+                      )}
+
                       <button
                         type="button"
                         onClick={() =>
@@ -592,7 +705,7 @@ export default function AdminPage() {
                     현황판 공개 승인 여부
                   </div>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    켜짐(ON) 상태로 저장해야만 일반 직원용 진행상황 현황판에 노출됩니다.
+                    켜짐(ON) 상태로 저장해야만 일반 직원용 진행상황 현황판에 노출되며, 시트 A 입력 버튼이 활성화됩니다.
                   </p>
                 </div>
                 <button
@@ -609,6 +722,50 @@ export default function AdminPage() {
                   {editingItem.is_public ? 'ON (공개 승인됨)' : 'OFF (비공개)'}
                 </button>
               </div>
+
+              {/* 1-2. [1번 신규 신청 전용] 시트 A ('라이센스요청(SMP)') 자동 입력 패널 */}
+              {isNewApplyItem(editingItem.source_type) && (
+                <div className="p-4 rounded-xl border border-teal-200 bg-teal-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <div className="font-bold text-sm text-teal-950 flex items-center gap-1.5">
+                      <FileSpreadsheet className="w-4 h-4 text-teal-700" />
+                      시트 A (라이센스요청(SMP)) 자동 입력
+                    </div>
+                    <p className="text-xs text-teal-800 mt-0.5">
+                      {editingItem.sheet_a_pushed_at
+                        ? `입력 완료됨 (${editingItem.sheet_a_pushed_at}) — 중복 입력이 차단되어 있습니다.`
+                        : editingItem.is_public
+                          ? '검수가 완료되었습니다. 아래 버튼을 누르면 수정사항 저장 후 시트 A에 자동 기입됩니다.'
+                          : '상단 공개 승인을 ON으로 전환한 뒤 클릭할 수 있습니다.'}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={
+                      !editingItem.is_public ||
+                      !!editingItem.sheet_a_pushed_at ||
+                      pushingSheetAId === editingItem.id ||
+                      isSaving
+                    }
+                    onClick={() => handlePushToSheetA(editingItem, true)}
+                    className={`shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold transition ${
+                      editingItem.sheet_a_pushed_at
+                        ? 'bg-teal-100 text-teal-800 cursor-not-allowed'
+                        : editingItem.is_public
+                          ? 'bg-teal-600 hover:bg-teal-700 text-white cursor-pointer shadow-xs'
+                          : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                    }`}
+                  >
+                    <FileSpreadsheet className="w-4 h-4" />
+                    {pushingSheetAId === editingItem.id
+                      ? '시트 A 입력 중...'
+                      : editingItem.sheet_a_pushed_at
+                        ? '시트 A 입력완료'
+                        : '시트 A에 자동 입력'}
+                  </button>
+                </div>
+              )}
 
               {/* 2. 진행 단계(프로세스), 단계별 예상 소요기간 및 예상 완료일 설정 */}
               <div className="bg-blue-50/50 border border-blue-200 rounded-xl p-4 space-y-4">
@@ -904,6 +1061,34 @@ export default function AdminPage() {
                     />
                   </div>
 
+                  {editingItem.product_name === 'nQP' && (
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Lab ID (nQP)</label>
+                      <input
+                        type="text"
+                        value={editingItem.lab_id}
+                        onChange={(e) =>
+                          setEditingItem({ ...editingItem, lab_id: e.target.value })
+                        }
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  )}
+
+                  {editingItem.product_name === 'nDP' && (
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">세부 제품명 (nDP)</label>
+                      <input
+                        type="text"
+                        value={editingItem.sub_product_name}
+                        onChange={(e) =>
+                          setEditingItem({ ...editingItem, sub_product_name: e.target.value })
+                        }
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  )}
+
                   <div className="sm:col-span-2">
                     <label className="block font-semibold text-slate-600 mb-1">
                       상세 내역 / 월금액 / 변경요약 (내부용)
@@ -966,7 +1151,7 @@ export default function AdminPage() {
               <button
                 type="button"
                 disabled={isSaving}
-                onClick={handleSaveEdit}
+                onClick={() => handleSaveEdit(true)}
                 className="inline-flex items-center gap-1.5 px-6 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-sm font-semibold rounded-xl shadow-xs cursor-pointer"
               >
                 <Save className="w-4 h-4" />
