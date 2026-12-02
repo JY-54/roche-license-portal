@@ -80,6 +80,7 @@ export default function ChangeLicensePage() {
   const [isCustomOldSize, setIsCustomOldSize] = useState(false);
   const [isCustomNewSize, setIsCustomNewSize] = useState(false);
 
+  const [ndpCustomerNameEn, setNdpCustomerNameEn] = useState('');
   const [smpNumber, setSmpNumber] = useState('');
   const [existingNdpKey, setExistingNdpKey] = useState('');
   const [newLicenseDuration, setNewLicenseDuration] = useState('');
@@ -153,6 +154,7 @@ export default function ChangeLicensePage() {
     setNewValues({});
     setIsCustomOldSize(false);
     setIsCustomNewSize(false);
+    setNdpCustomerNameEn('');
     setSmpNumber('');
     setExistingNdpKey('');
     setNewLicenseDuration('');
@@ -179,6 +181,11 @@ export default function ChangeLicensePage() {
     return /[^a-zA-Z0-9\s]/.test(newValues['customerNameEn'] || '');
   }, [isNdp, selectedFields, newValues]);
 
+  const hasInvalidNdpRequiredEnChars = useMemo(() => {
+    if (!isNdp) return false;
+    return /[^a-zA-Z0-9\s]/.test(ndpCustomerNameEn);
+  }, [isNdp, ndpCustomerNameEn]);
+
   const isValidSmp = /^\d{2,5}$/.test(smpNumber.trim());
 
   const handleProceedToConfirm = () => {
@@ -203,9 +210,15 @@ export default function ChangeLicensePage() {
       if (hasInvalidEnChars) {
         return setFormError('nDP 신규 고객명(영문)에는 특수문자를 입력할 수 없습니다. (영문, 숫자, 공백만 허용)');
       }
+      if (!ndpCustomerNameEn.trim()) {
+        return setFormError('nDP 라이센스 재발급을 위한 고객명(영문)을 입력해주세요.');
+      }
+      if (hasInvalidNdpRequiredEnChars) {
+        return setFormError('nDP 고객명(영문)에는 특수문자를 입력할 수 없습니다. (영문, 숫자, 공백만 허용)');
+      }
       if (!isValidSmp) return setFormError('SMP number는 2~5자리 숫자로 입력해주세요.');
       if (!existingNdpKey.trim()) return setFormError('기존 nDP License Key를 입력해주세요.');
-      if (!newLicenseDuration.trim()) return setFormError('New License Duration을 입력해주세요.');
+      if (!newLicenseDuration.trim()) return setFormError('New License Duration (months)을 입력해주세요.');
     }
 
     setStep('confirm');
@@ -242,6 +255,12 @@ export default function ChangeLicensePage() {
       baseDate: todayDate,
     });
 
+    const resolvedEnglishCustomerName = selectedFields['customerNameEn']
+      ? `${oldValues['customerNameEn']} -> ${newValues['customerNameEn']}`
+      : isNdp
+        ? ndpCustomerNameEn.trim()
+        : null;
+
     const payload = {
       request_category: '정보 변경 요청',
       division: PRODUCT_RULES[product as ProductType].division,
@@ -254,9 +273,7 @@ export default function ChangeLicensePage() {
       customer_code: customerCode.trim(),
       customer_name: customerName.trim(),
       size: selectedFields['size'] ? `${oldValues['size']} -> ${newValues['size']}` : null,
-      english_customer_name: selectedFields['customerNameEn']
-        ? `${oldValues['customerNameEn']} -> ${newValues['customerNameEn']}`
-        : null,
+      english_customer_name: resolvedEnglishCustomerName,
       change_items: changeItemsSummary,
       smp_number: isNdp ? smpNumber.trim() : null,
       existing_ndp_key: isNdp ? existingNdpKey.trim() : null,
@@ -295,6 +312,10 @@ export default function ChangeLicensePage() {
           setSelectedFields({});
           setOldValues({});
           setNewValues({});
+          setNdpCustomerNameEn('');
+          setSmpNumber('');
+          setExistingNdpKey('');
+          setNewLicenseDuration('');
           setComment('');
           setIsUrgent(false);
           setDesiredDate('');
@@ -351,7 +372,7 @@ export default function ChangeLicensePage() {
                 </div>
                 {isNdp && (
                   <p className="mt-2 text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2">
-                    <b>nDP 전용 양식</b>이 적용되었습니다. 변경 항목 입력 후 하단의 SMP number, 기존 nDP License Key, New License Duration을 추가로 입력해주세요.
+                    <b>nDP 전용 양식</b>이 적용되었습니다. 변경 항목 입력 후 하단의 고객명(영문), SMP number, 기존 nDP License Key, New License Duration (months)을 추가로 입력해주세요.
                   </p>
                 )}
               </div>
@@ -635,6 +656,26 @@ export default function ChangeLicensePage() {
 
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        고객명(영문) <span className="text-red-500">*</span>
+                      </label>
+                      <input
+                        type="text"
+                        value={ndpCustomerNameEn}
+                        onChange={(e) => setNdpCustomerNameEn(e.target.value)}
+                        placeholder="예: Seoul National University Hospital (특수문자 제외)"
+                        className={`w-full px-3.5 py-2 text-sm bg-white border rounded-xl ${
+                          hasInvalidNdpRequiredEnChars ? 'border-red-500 bg-red-50' : 'border-slate-300'
+                        }`}
+                      />
+                      {hasInvalidNdpRequiredEnChars && (
+                        <p className="text-xs text-red-600 mt-1">
+                          특수문자가 포함되어 있습니다. 영문과 숫자, 공백만 입력해주세요.
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
                         SMP number (2~5자리 숫자) <span className="text-red-500">*</span>
                       </label>
                       <input
@@ -663,13 +704,13 @@ export default function ChangeLicensePage() {
 
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        New License Duration <span className="text-red-500">*</span>
+                        New License Duration (months) <span className="text-red-500">*</span>
                       </label>
                       <input
                         type="text"
                         value={newLicenseDuration}
                         onChange={(e) => setNewLicenseDuration(e.target.value)}
-                        placeholder="예: 1 year / 2027-12-31 등"
+                        placeholder="ex. 60"
                         className="w-full px-3.5 py-2 text-sm bg-white border border-slate-300 rounded-xl"
                       />
                     </div>
@@ -763,6 +804,11 @@ export default function ChangeLicensePage() {
 
                 {isNdp && (
                   <div className="border-t border-slate-200 pt-3 grid grid-cols-3 gap-2 text-xs">
+                    <span className="text-slate-500">고객명(영문)</span>
+                    <span className="col-span-2 font-semibold text-slate-900">
+                      {ndpCustomerNameEn}
+                    </span>
+
                     <span className="text-slate-500">SMP number</span>
                     <span className="col-span-2 font-semibold text-slate-900">{smpNumber}</span>
 
@@ -771,7 +817,7 @@ export default function ChangeLicensePage() {
                       {existingNdpKey}
                     </span>
 
-                    <span className="text-slate-500">New Duration</span>
+                    <span className="text-slate-500">New License Duration (months)</span>
                     <span className="col-span-2 font-semibold text-slate-900">
                       {newLicenseDuration}
                     </span>
