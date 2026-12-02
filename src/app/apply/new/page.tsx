@@ -556,7 +556,7 @@ export default function NewLicenseApplyPage() {
         {product === 'nDP' && (
           <section className="mb-6 p-4 bg-blue-50/60 rounded-xl border border-blue-100 space-y-2.5">
             <label className="block text-sm font-semibold text-slate-800">
-              세부 제품명 선택 (선택 입력 · 중복 선택 가능)
+              세부 제품명 선택 (선택 입력 · 중복 선택 가능. 미선택시 기본 nDP 제품번호 반영)
             </label>
 
             <div className="space-y-2">
