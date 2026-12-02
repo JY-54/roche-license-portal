@@ -33,10 +33,23 @@ const PRODUCT_SIZE_OPTIONS: Record<string, string[]> = {
   nA: ['Intermediate'],
 };
 
+const NDP_SUB_PRODUCT_OPTIONS = [
+  { name: 'Ki-67 (30-9) IA ALGO BREAST SMP', code: '9679022001' },
+  { name: 'HER2 DUAL ISH IA ALGO BREAST SMP', code: '9678964001' },
+  { name: 'PD-L1 (SP263) IA ALGO NSCLC SMP', code: '9678972001' },
+  { name: 'HER2 (4B5) algo breast SMP', code: '9678956001' },
+] as const;
+
 export default function NewLicenseApplyPage() {
   const [product, setProduct] = useState<ProductType | ''>('');
   const [comment, setComment] = useState('');
-  const [subProductName, setSubProductName] = useState('');
+
+  // nDP 세부 제품 선택 상태
+  const [selectedNdpSubProducts, setSelectedNdpSubProducts] = useState<string[]>([]);
+  const [isCustomNdpSubProduct, setIsCustomNdpSubProduct] = useState(false);
+  const [customNdpSubName, setCustomNdpSubName] = useState('');
+  const [customNdpSubCode, setCustomNdpSubCode] = useState('');
+
   const [labId, setLabId] = useState('');
   const [billingType, setBillingType] = useState<'과금' | '데모' | ''>('');
   const [demoPeriod, setDemoPeriod] = useState('');
@@ -77,6 +90,33 @@ export default function NewLicenseApplyPage() {
 
   const todayDate = new Date().toISOString().split('T')[0];
 
+  // nDP 선택된 세부 제품명 & 제품번호 자동 계산
+  const resolvedNdpSubProductName = useMemo(() => {
+    if (product !== 'nDP') return '';
+    const names = [...selectedNdpSubProducts];
+    if (isCustomNdpSubProduct && customNdpSubName.trim()) {
+      names.push(customNdpSubName.trim());
+    }
+    return names.join(', ');
+  }, [product, selectedNdpSubProducts, isCustomNdpSubProduct, customNdpSubName]);
+
+  const resolvedNdpProductCode = useMemo(() => {
+    if (product !== 'nDP') return '';
+    const codes: string[] = [];
+    for (const opt of NDP_SUB_PRODUCT_OPTIONS) {
+      if (selectedNdpSubProducts.includes(opt.name)) {
+        codes.push(opt.code);
+      }
+    }
+    if (isCustomNdpSubProduct && customNdpSubCode.trim()) {
+      codes.push(customNdpSubCode.trim());
+    }
+    return codes.join(', ');
+  }, [product, selectedNdpSubProducts, isCustomNdpSubProduct, customNdpSubCode]);
+
+  const hasAnyNdpSubSelection =
+    product === 'nDP' && (selectedNdpSubProducts.length > 0 || isCustomNdpSubProduct);
+
   useEffect(() => {
     const saved = consumeReapplyPrefillData();
     if (!saved) return;
@@ -96,7 +136,31 @@ export default function NewLicenseApplyPage() {
     setCustomerCode(saved.customer_code || '');
     setDistributorName(saved.distributor_name || '');
     setDistributorCode(saved.distributor_code || '');
-    setSubProductName(saved.sub_product_name || '');
+
+    if (saved.sub_product_name) {
+      const parts = saved.sub_product_name
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const matchedPresets: string[] = [];
+      const leftovers: string[] = [];
+
+      parts.forEach((part) => {
+        const found = NDP_SUB_PRODUCT_OPTIONS.find((opt) => opt.name === part);
+        if (found) matchedPresets.push(found.name);
+        else leftovers.push(part);
+      });
+
+      setSelectedNdpSubProducts(matchedPresets);
+      if (leftovers.length > 0) {
+        setIsCustomNdpSubProduct(true);
+        setCustomNdpSubName(leftovers.join(', '));
+        if (matchedPresets.length === 0 && saved.product_code) {
+          setCustomNdpSubCode(saved.product_code);
+        }
+      }
+    }
+
     setEnglishCustomerName(
       saved.english_customer_name
         ? saved.english_customer_name.replace(/[^a-zA-Z0-9\s]/g, '')
@@ -127,7 +191,10 @@ export default function NewLicenseApplyPage() {
       skipProductResetRef.current = false;
       return;
     }
-    setSubProductName('');
+    setSelectedNdpSubProducts([]);
+    setIsCustomNdpSubProduct(false);
+    setCustomNdpSubName('');
+    setCustomNdpSubCode('');
     setLabId('');
     setSize('');
     setIsCustomSize(false);
@@ -135,11 +202,15 @@ export default function NewLicenseApplyPage() {
     setProductCode(PRODUCT_RULES[product].defaultCode);
   }, [product]);
 
+  // nDP 세부 제품 체크 상태 변경 시 productCode 자동 동기화
   useEffect(() => {
-    if (product === 'nDP' && hasMondayInfo === 'No') {
-      setProductCode(subProductName.trim().length > 0 ? '' : PRODUCT_RULES.nDP.defaultCode);
+    if (product !== 'nDP') return;
+    if (hasAnyNdpSubSelection) {
+      setProductCode(resolvedNdpProductCode);
+    } else {
+      setProductCode(PRODUCT_RULES.nDP.defaultCode);
     }
-  }, [product, subProductName, hasMondayInfo]);
+  }, [product, hasAnyNdpSubSelection, resolvedNdpProductCode]);
 
   useEffect(() => {
     if (hasMondayInfo === 'Yes' && !mondayLoaded) {
@@ -160,6 +231,12 @@ export default function NewLicenseApplyPage() {
         });
     }
   }, [hasMondayInfo, mondayLoaded, sheetLoaded]);
+
+  const toggleNdpSubProduct = (name: string) => {
+    setSelectedNdpSubProducts((prev) =>
+      prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name]
+    );
+  };
 
   const filteredSheetRows = useMemo(() => {
     const q = sheetUnifiedSearch.trim().toLowerCase();
@@ -191,7 +268,9 @@ export default function NewLicenseApplyPage() {
     setMondayDistSearch(item.distributorName);
     setDistributorCode(item.distributorCode);
     setCustomerCode(item.customerCode);
-    if (item.productCode) setProductCode(item.productCode);
+    if (item.productCode && !(product === 'nDP' && hasAnyNdpSubSelection)) {
+      setProductCode(item.productCode);
+    }
     if (item.subscriptionFee) setMonthlyFee(item.subscriptionFee);
 
     setSize('');
@@ -221,6 +300,11 @@ export default function NewLicenseApplyPage() {
 
   const handleProceedToSummary = () => {
     if (!product) return alert('제품을 선택해주세요.');
+    if (product === 'nDP' && isCustomNdpSubProduct) {
+      if (!customNdpSubName.trim() || !customNdpSubCode.trim()) {
+        return alert('직접입력 세부 제품명과 제품번호를 모두 입력해주세요.');
+      }
+    }
     if (product === 'nQP' && !labId.trim()) return alert('nQP 제품은 Lab ID가 필수입니다.');
     if (!billingType) return alert('과금 또는 데모를 선택해주세요.');
     if (billingType === '데모' && !demoPeriod.trim()) {
@@ -282,7 +366,8 @@ export default function NewLicenseApplyPage() {
       size: PRODUCT_RULES[product as ProductType].requiresSize ? size.trim() : null,
       english_customer_name: product === 'nDP' ? englishCustomerName.trim() : null,
       lab_id: product === 'nQP' ? labId.trim() : null,
-      sub_product_name: product === 'nDP' && subProductName.trim() ? subProductName.trim() : null,
+      sub_product_name:
+        product === 'nDP' && resolvedNdpSubProductName ? resolvedNdpSubProductName : null,
       comment: combinedCommentParts.join(' / ') || null,
       source_type: currentSourceType,
       requester_email: emailCheck.trimmedEmail,
@@ -353,6 +438,13 @@ export default function NewLicenseApplyPage() {
             <span className="col-span-2 font-semibold text-slate-900">
               {division} / {product} ({productCode})
             </span>
+
+            {product === 'nDP' && resolvedNdpSubProductName && (
+              <>
+                <span className="text-slate-500">세부 제품명</span>
+                <span className="col-span-2 text-slate-900">{resolvedNdpSubProductName}</span>
+              </>
+            )}
 
             <span className="text-slate-500">신청일</span>
             <span className="col-span-2 text-slate-900">{todayDate}</span>
@@ -462,17 +554,94 @@ export default function NewLicenseApplyPage() {
         </section>
 
         {product === 'nDP' && (
-          <section className="mb-6 p-4 bg-blue-50/60 rounded-xl border border-blue-100">
-            <label className="block text-sm font-semibold text-slate-800 mb-1">
-              세부 제품명 (선택 입력)
+          <section className="mb-6 p-4 bg-blue-50/60 rounded-xl border border-blue-100 space-y-2.5">
+            <label className="block text-sm font-semibold text-slate-800">
+              세부 제품명 선택 (선택 입력 · 중복 선택 가능)
             </label>
-            <input
-              type="text"
-              placeholder="예: Ki-67 (30-9) ALGO BREAST IVD"
-              value={subProductName}
-              onChange={(e) => setSubProductName(e.target.value)}
-              className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-lg text-sm"
-            />
+
+            <div className="space-y-2">
+              {NDP_SUB_PRODUCT_OPTIONS.map((opt) => {
+                const checked = selectedNdpSubProducts.includes(opt.name);
+                return (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    onClick={() => toggleNdpSubProduct(opt.name)}
+                    className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border text-left text-sm transition cursor-pointer ${
+                      checked
+                        ? 'bg-blue-50 border-blue-600 text-blue-950 font-semibold'
+                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => {}}
+                      className="w-4 h-4 accent-blue-600 pointer-events-none shrink-0"
+                    />
+                    <span>
+                      {opt.name} <span className="text-slate-400 font-normal">|</span>{' '}
+                      <span className="font-mono text-xs text-blue-700">{opt.code}</span>
+                    </span>
+                  </button>
+                );
+              })}
+
+              {/* 5번째 선택지: 제품명 직접입력 */}
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !isCustomNdpSubProduct;
+                  setIsCustomNdpSubProduct(next);
+                  if (!next) {
+                    setCustomNdpSubName('');
+                    setCustomNdpSubCode('');
+                  }
+                }}
+                className={`w-full flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border text-left text-sm transition cursor-pointer ${
+                  isCustomNdpSubProduct
+                    ? 'bg-blue-50 border-blue-600 text-blue-950 font-semibold'
+                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={isCustomNdpSubProduct}
+                  onChange={() => {}}
+                  className="w-4 h-4 accent-blue-600 pointer-events-none shrink-0"
+                />
+                <span>제품명 직접입력</span>
+              </button>
+            </div>
+
+            {isCustomNdpSubProduct && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 pl-2 border-l-2 border-blue-300">
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    세부 제품명 <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="세부 제품명 직접 입력"
+                    value={customNdpSubName}
+                    onChange={(e) => setCustomNdpSubName(e.target.value)}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    제품번호 <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="제품번호 수기 입력"
+                    value={customNdpSubCode}
+                    onChange={(e) => setCustomNdpSubCode(e.target.value)}
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
+                  />
+                </div>
+              </div>
+            )}
           </section>
         )}
 
@@ -848,18 +1017,8 @@ export default function NewLicenseApplyPage() {
               <input
                 type="text"
                 value={productCode}
-                readOnly={!(product === 'nDP' && subProductName.trim().length > 0)}
-                onChange={(e) => setProductCode(e.target.value)}
-                placeholder={
-                  product === 'nDP' && subProductName.trim().length > 0
-                    ? '세부 제품명에 해당하는 제품번호를 수기 입력하세요'
-                    : ''
-                }
-                className={`w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm ${
-                  !(product === 'nDP' && subProductName.trim().length > 0)
-                    ? 'bg-slate-100 text-slate-600 cursor-not-allowed'
-                    : 'bg-white'
-                }`}
+                readOnly
+                className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm bg-slate-100 text-slate-600 cursor-not-allowed"
               />
             </div>
 
