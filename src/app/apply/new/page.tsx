@@ -741,7 +741,7 @@ export default function NewLicenseApplyPage() {
         {billingType && (
           <section className="mb-8">
             <label className="block text-sm font-bold text-slate-800 mb-2">
-              Step 4. 먼데이닷컴에 해당 건 정보가 기재되어 있나요? <span className="text-red-500">*</span>
+              Step 4. 먼데이닷컴 Pending 그룹에 해당 건 정보가 기재되어 있나요? <span className="text-red-500">*</span>
             </label>
             <div className="grid grid-cols-2 gap-3">
               {(['Yes', 'No'] as const).map((ans) => (
