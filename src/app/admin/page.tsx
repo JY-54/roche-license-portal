@@ -669,6 +669,13 @@ export default function AdminPage() {
                           현재 단계: {item.progress_stage || '신청접수'}
                         </span>
 
+                        {item.source_type === 'iris_upgrade' &&
+                          (item.monthly_fee || '').includes('기존 IRIS 라이센스와 별도 건 신청') && (
+                            <span className="px-2.5 py-0.5 rounded-md text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                              기존 IRIS 라이센스와 별도 건 신청
+                            </span>
+                          )}
+
                         {item.expected_date && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-medium bg-amber-50 text-amber-800 border border-amber-200">
                             <Calendar className="w-3 h-3" /> 예상완료: {formatInputDate(item.expected_date)}
@@ -784,6 +791,12 @@ export default function AdminPage() {
       </div>
 
       {/* 모달 1: 신청 건 검수, 수정, 진행단계 변경 및 현황판 공개 통제 모달 */}
+      {editingItem.source_type === 'iris_upgrade' &&
+                (editingItem.monthly_fee || '').includes('기존 IRIS 라이센스와 별도 건 신청') && (
+                  <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-900">
+                    기존 IRIS 라이센스와 별도 건 신청 (동일 고객명 내 타 시스템·타 Core SN 여부 확인)
+                  </div>
+                )}
       {editingItem && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-200 p-6 sm:p-8">

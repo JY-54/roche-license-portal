@@ -45,6 +45,7 @@ interface UpgradeFormItem {
   searchQuery: string;
   showSuggestions: boolean;
   selectedRow: IrisSheetRow | null;
+  allowSeparateApply: boolean;
   customerName: string;
   coreSn: string;
   cacheLicenseId: string;
@@ -55,6 +56,19 @@ interface UpgradeFormItem {
 
 const MAX_ITEMS = 10;
 const NLO_CORE_OPTIONS = ['16', '32'];
+const SEPARATE_IRIS_ADMIN_LABEL = '기존 IRIS 라이센스와 별도 건 신청';
+
+/** 구글 드라이브 파일/문서로 연결되는 실제 URL이 있을 때만 링크를 반환 ('발급대기' 등 단순 텍스트 제외) */
+function getIrisDriveUrl(row?: IrisSheetRow | null): string {
+  if (!row) return '';
+  const candidates = [row.irisUrl, row.irisText].map((v) => (v || '').trim());
+  for (const candidate of candidates) {
+    if (/^https?:\/\/(drive|docs)\.google\.com\//i.test(candidate)) {
+      return candidate;
+    }
+  }
+  return '';
+}
 
 function createEmptyItem(): UpgradeFormItem {
   return {
@@ -63,6 +77,7 @@ function createEmptyItem(): UpgradeFormItem {
     searchQuery: '',
     showSuggestions: false,
     selectedRow: null,
+    allowSeparateApply: false,
     customerName: '',
     coreSn: '',
     cacheLicenseId: '',
@@ -173,6 +188,7 @@ export default function IrisUpgradePage() {
         return {
           ...it,
           selectedRow: found,
+          allowSeparateApply: false,
           customerName: found.endCustomer || it.customerName,
           coreSn: found.coreSn || it.coreSn,
           cacheLicenseId: found.cacheLicenseId || it.cacheLicenseId,
@@ -208,6 +224,7 @@ export default function IrisUpgradePage() {
     updateItem(uid, {
       product: nextProd,
       selectedRow: null,
+      allowSeparateApply: false,
       searchQuery: '',
       customerName: '',
       coreSn: '',
@@ -229,6 +246,7 @@ export default function IrisUpgradePage() {
 
     updateItem(uid, {
       selectedRow: row,
+      allowSeparateApply: false,
       customerName: row.endCustomer,
       coreSn: row.coreSn,
       cacheLicenseId: row.cacheLicenseId,
@@ -260,14 +278,15 @@ export default function IrisUpgradePage() {
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       const num = i + 1;
-      const alreadyHasIris = !!(it.selectedRow && (it.selectedRow.irisUrl || it.selectedRow.irisText));
+      const irisDriveUrl = getIrisDriveUrl(it.selectedRow);
+      const alreadyHasIris = !!irisDriveUrl;
 
       if (!it.product) {
         return setFormError(`[신청 #${num}] 대상 제품(nLO 또는 nPLH)을 선택해주세요.`);
       }
-      if (alreadyHasIris) {
+      if (alreadyHasIris && !it.allowSeparateApply) {
         return setFormError(
-          `[신청 #${num}] ${it.selectedRow?.endCustomer} 병원은 이미 IRIS 라이센스가 발급되어 있습니다. 해당 항목을 삭제하거나 다른 병원을 선택해주세요.`
+          `[신청 #${num}] ${it.selectedRow?.endCustomer} 병원은 이미 IRIS 라이센스 파일이 존재합니다. 다른 별도 시스템 건이라면 안내 박스의 새로 신청 체크박스를 선택해주세요.`
         );
       }
       if (!it.customerName.trim() || !it.coreSn.trim() || !it.cacheLicenseId.trim()) {
@@ -306,6 +325,9 @@ export default function IrisUpgradePage() {
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
         const prod = it.product as 'nLO' | 'nPLH';
+        const alreadyHasIris = !!getIrisDriveUrl(it.selectedRow);
+        const isSeparateIrisApply = alreadyHasIris && it.allowSeparateApply;
+
         setSubmitProgress(`총 ${items.length}건 중 ${i + 1}번째 신청 저장 중...`);
 
         const { expectedDate } = calculateExpectedReceiptInfo({
@@ -313,6 +335,13 @@ export default function IrisUpgradePage() {
           productName: prod,
           baseDate: todayDate,
         });
+
+        const trimmedComment = it.comment.trim();
+        const combinedComment = isSeparateIrisApply
+          ? trimmedComment
+            ? `[${SEPARATE_IRIS_ADMIN_LABEL}] ${trimmedComment}`
+            : `[${SEPARATE_IRIS_ADMIN_LABEL}]`
+          : trimmedComment || null;
 
         const payload = {
           request_category: 'Cache -> IRIS 업그레이드',
@@ -325,7 +354,7 @@ export default function IrisUpgradePage() {
           core_sn: it.coreSn.trim(),
           cache_license_id: it.cacheLicenseId.trim(),
           server_cores: prod === 'nLO' ? it.serverCores.trim() : null,
-          comment: it.comment.trim() || null,
+          comment: combinedComment,
           source_type: 'iris_upgrade',
           requester_email: emailCheck.trimmedEmail,
           expected_date: expectedDate,
@@ -400,9 +429,8 @@ export default function IrisUpgradePage() {
             <div className="space-y-6">
               {items.map((item, index) => {
                 const filteredRows = getFilteredRows(item);
-                const alreadyHasIris = !!(
-                  item.selectedRow && (item.selectedRow.irisUrl || item.selectedRow.irisText)
-                );
+                const irisDriveUrl = getIrisDriveUrl(item.selectedRow);
+                const alreadyHasIris = !!irisDriveUrl;
 
                 return (
                   <div
@@ -478,6 +506,7 @@ export default function IrisUpgradePage() {
                                 updateItem(item.uid, {
                                   searchQuery: e.target.value,
                                   selectedRow: null,
+                                  allowSeparateApply: false,
                                   showSuggestions: true,
                                 })
                               }
@@ -493,7 +522,7 @@ export default function IrisUpgradePage() {
                           {item.showSuggestions && filteredRows.length > 0 && (
                             <ul className="absolute z-10 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-60 overflow-y-auto">
                               {filteredRows.map((row, idx) => {
-                                const hasIris = !!(row.irisUrl || row.irisText);
+                                const hasIris = !!getIrisDriveUrl(row);
                                 return (
                                   <li key={idx}>
                                     <button
@@ -529,7 +558,7 @@ export default function IrisUpgradePage() {
                       </div>
                     )}
 
-                    {/* 이미 IRIS 라이센스가 발급된 경우 */}
+                    {/* 이미 IRIS 라이센스(구글 드라이브 링크)가 발급된 경우 */}
                     {item.selectedRow && alreadyHasIris && (
                       <div className="bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-4 space-y-3">
                         <div className="flex items-start gap-2.5">
@@ -546,6 +575,7 @@ export default function IrisUpgradePage() {
 
                         <div className="bg-white border border-emerald-200 rounded-xl p-3 text-xs space-y-1 text-slate-700">
                           <div>
+                            <b>제품명:</b> {item.selectedRow.productNameRaw || item.product} /{' '}
                             <b>병원명:</b> {item.selectedRow.endCustomer}
                           </div>
                           <div>
@@ -554,29 +584,49 @@ export default function IrisUpgradePage() {
                           </div>
                         </div>
 
-                        {item.selectedRow.irisUrl ? (
-                          <a
-                            href={item.selectedRow.irisUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl shadow-xs transition"
-                          >
-                            <ExternalLink className="w-4 h-4" />
-                            발급된 IRIS 라이센스 파일 열기 / 다운로드
-                          </a>
-                        ) : (
-                          <p className="text-xs font-medium text-emerald-900 bg-white px-3 py-2 rounded-lg border border-emerald-200">
-                            시트 기록값: {item.selectedRow.irisText}
-                          </p>
-                        )}
+                        <a
+                          href={irisDriveUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl shadow-xs transition"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                          발급된 IRIS 라이센스 파일 열기 / 다운로드
+                        </a>
+
+                        {/* 별도 건 예외 신청 체크박스 */}
+                        <div className="pt-3 border-t border-emerald-200">
+                          <label className="flex items-start gap-2.5 cursor-pointer select-none bg-white/90 hover:bg-white p-3 rounded-xl border border-emerald-300 transition">
+                            <input
+                              type="checkbox"
+                              checked={item.allowSeparateApply}
+                              onChange={(e) => {
+                                updateItem(item.uid, { allowSeparateApply: e.target.checked });
+                                setFormError('');
+                              }}
+                              className="w-4 h-4 mt-0.5 accent-blue-600 shrink-0"
+                            />
+                            <span className="text-xs font-semibold text-slate-800 leading-relaxed">
+                              조회된 기존 IRIS 내역과 다른 별도 시스템(타 Core SN·타 부서 등) 건이므로 새로 신청합니다
+                            </span>
+                          </label>
+                        </div>
                       </div>
                     )}
 
-                    {/* IRIS 미발급이거나 신규 직접 입력 시 */}
-                    {item.product && !alreadyHasIris && (
+                    {/* IRIS 미발급이거나, 예외 진행 체크박스를 선택한 경우 */}
+                    {item.product && (!alreadyHasIris || item.allowSeparateApply) && (
                       <div className="border-t border-slate-200 pt-4 space-y-4">
-                        <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3 text-xs text-blue-900">
-                          IRIS 라이센스 미발급 대상입니다. 아래 필수 항목을 확인·입력해주세요.
+                        <div
+                          className={`rounded-xl p-3 text-xs border ${
+                            alreadyHasIris && item.allowSeparateApply
+                              ? 'bg-amber-50 border-amber-200 text-amber-900 font-medium'
+                              : 'bg-blue-50/70 border-blue-200 text-blue-900'
+                          }`}
+                        >
+                          {alreadyHasIris && item.allowSeparateApply
+                            ? '기존 IRIS 라이센스와 별도 건으로 신청합니다. 새로 신청할 대상 시스템의 Core SN, Cache License ID 등 정보를 정확히 확인·수정해주세요.'
+                            : 'IRIS 라이센스 미발급 대상입니다. 아래 필수 항목을 확인·입력해주세요.'}
                         </div>
 
                         <div>
@@ -711,15 +761,24 @@ export default function IrisUpgradePage() {
                 <div className="space-y-3">
                   {items.map((it, idx) => {
                     const prod = it.product as 'nLO' | 'nPLH';
+                    const isSeparateIrisApply =
+                      !!getIrisDriveUrl(it.selectedRow) && it.allowSeparateApply;
                     return (
                       <div
                         key={it.uid}
                         className="bg-white border border-slate-200 rounded-xl p-4 space-y-2 text-xs"
                       >
-                        <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
-                          <span className="font-bold text-slate-900 text-sm">
-                            #{idx + 1}. {it.customerName}
-                          </span>
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-slate-900 text-sm">
+                              #{idx + 1}. {it.customerName}
+                            </span>
+                            {isSeparateIrisApply && (
+                              <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                                {SEPARATE_IRIS_ADMIN_LABEL}
+                              </span>
+                            )}
+                          </div>
                           <span className="font-semibold text-blue-700">
                             {prod} ({PRODUCT_RULES[prod]?.division})
                           </span>
