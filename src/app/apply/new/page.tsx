@@ -40,6 +40,32 @@ const NDP_SUB_PRODUCT_OPTIONS = [
   { name: 'HER2 (4B5) algo breast SMP', code: '9678956001' },
 ] as const;
 
+const MONDAY_PRODUCT_MATCHERS: Record<ProductType, { short: string; full: string }> = {
+  nLO: { short: 'nlo', full: 'navify lab operations' },
+  nPO: { short: 'npo', full: 'navify poc operations' },
+  nPLH: { short: 'nplh', full: 'navify pathology lab hub' },
+  nDP: { short: 'ndp', full: 'navify digital pathology' },
+  nQP: { short: 'nqp', full: 'navify quality performance' },
+  nM: { short: 'nm', full: 'navify monitoring' },
+  nA: { short: 'na', full: 'navify analytics' },
+};
+
+function matchesSelectedProduct(systemValue: string, selectedProduct: ProductType | ''): boolean {
+  if (!selectedProduct) return true;
+  const matcher = MONDAY_PRODUCT_MATCHERS[selectedProduct];
+  if (!matcher) return true;
+
+  const raw = String(systemValue || '').trim().toLowerCase();
+  if (!raw) return false;
+
+  // 풀네임 포함 여부 (예: "navify pathology lab hub - smp")
+  if (raw.includes(matcher.full)) return true;
+
+  // 줄임말 매칭 (예: "nA", "nA - SMP", "nA_test" 등 - "navify analytics"처럼 단어 중간에 'na'가 끼어 오탐되는 것 방지)
+  const shortRegex = new RegExp(`(^|[^a-z0-9])${matcher.short}([^a-z0-9]|$)`, 'i');
+  return shortRegex.test(raw);
+}
+
 export default function NewLicenseApplyPage() {
   const [product, setProduct] = useState<ProductType | ''>('');
   const [comment, setComment] = useState('');
@@ -256,6 +282,10 @@ export default function NewLicenseApplyPage() {
     }
     return Array.from(uniqueMap.values());
   }, [sheetUnifiedSearch, sheetRows]);
+
+  const productFilteredMondayItems = useMemo(() => {
+    return mondayItems.filter((item) => matchesSelectedProduct(item.productName, product));
+  }, [mondayItems, product]);
 
   const handleEnglishNameChange = (val: string) => {
     setEnglishCustomerName(val.replace(/[^a-zA-Z0-9\s]/g, ''));
@@ -748,7 +778,13 @@ export default function NewLicenseApplyPage() {
           <div className="space-y-5 border-t border-slate-200 pt-6">
             <div className="bg-slate-100 px-4 py-2.5 rounded-lg text-xs text-slate-700 flex items-center justify-between gap-2">
               <span>
-                먼데이닷컴 <strong>Pending</strong> 그룹 항목을 실시간으로 검색합니다.
+                먼데이닷컴 <strong>Pending</strong> 그룹에서{' '}
+                {product ? (
+                  <strong className="text-blue-700">[{product}]</strong>
+                ) : (
+                  '선택한 제품'
+                )}{' '}
+                항목만 필터링하여 검색합니다.
               </span>
               <DataReadyBadge isReady={!loadingData && mondayLoaded} />
             </div>
@@ -763,7 +799,7 @@ export default function NewLicenseApplyPage() {
                   type="text"
                   placeholder={
                     !loadingData && mondayLoaded
-                      ? '병원/고객명을 입력하세요'
+                      ? `${product || '선택 제품'} 병원/고객명을 입력하세요`
                       : '데이터를 불러오는 중입니다. 잠시만 기다려주세요...'
                   }
                   value={mondayCustSearch}
@@ -771,27 +807,33 @@ export default function NewLicenseApplyPage() {
                   className="w-full pl-9 pr-4 py-2 border border-slate-300 rounded-lg text-sm"
                 />
               </div>
-              {mondayCustSearch && mondayCustSearch !== customerName && (
-                <ul className="mt-1 border border-slate-200 rounded-lg bg-white shadow-md max-h-48 overflow-y-auto divide-y">
-                  {mondayItems
-                    .filter((i) => {
-                      const q = mondayCustSearch.trim().toLowerCase();
-                      return (
-                        (i.customerNameKo || '').toLowerCase().includes(q) ||
-                        (i.customerNameEn || '').toLowerCase().includes(q)
-                      );
-                    })
-                    .map((item) => (
-                      <li
-                        key={item.id}
-                        onClick={() => selectMondayItem(item)}
-                        className="px-4 py-2.5 text-sm hover:bg-blue-50 cursor-pointer"
-                      >
-                        {item.customerNameKo} | {item.distributorName} | {item.productName}
+              {mondayCustSearch && mondayCustSearch !== customerName && (() => {
+                const q = mondayCustSearch.trim().toLowerCase();
+                const matched = productFilteredMondayItems.filter(
+                  (i) =>
+                    (i.customerNameKo || '').toLowerCase().includes(q) ||
+                    (i.customerNameEn || '').toLowerCase().includes(q)
+                );
+                return (
+                  <ul className="mt-1 border border-slate-200 rounded-lg bg-white shadow-md max-h-48 overflow-y-auto divide-y">
+                    {matched.length === 0 ? (
+                      <li className="px-4 py-2.5 text-xs text-slate-500">
+                        일치하는 {product} Pending 항목이 없습니다.
                       </li>
-                    ))}
-                </ul>
-              )}
+                    ) : (
+                      matched.map((item) => (
+                        <li
+                          key={item.id}
+                          onClick={() => selectMondayItem(item)}
+                          className="px-4 py-2.5 text-sm hover:bg-blue-50 cursor-pointer"
+                        >
+                          {item.customerNameKo} | {item.distributorName} | {item.productName}
+                        </li>
+                      ))
+                    )}
+                  </ul>
+                );
+              })()}
             </div>
 
             <div className="relative">
@@ -800,30 +842,36 @@ export default function NewLicenseApplyPage() {
               </label>
               <input
                 type="text"
-                placeholder="대리점명을 입력하세요"
+                placeholder={`${product || '선택 제품'} 대리점명을 입력하세요`}
                 value={mondayDistSearch}
                 onChange={(e) => setMondayDistSearch(e.target.value)}
                 className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm"
               />
-              {mondayDistSearch && mondayDistSearch !== distributorName && (
-                <ul className="mt-1 border border-slate-200 rounded-lg bg-white shadow-md max-h-48 overflow-y-auto divide-y">
-                  {mondayItems
-                    .filter((i) =>
-                      (i.distributorName || '')
-                        .toLowerCase()
-                        .includes(mondayDistSearch.trim().toLowerCase())
-                    )
-                    .map((item) => (
-                      <li
-                        key={item.id}
-                        onClick={() => selectMondayItem(item)}
-                        className="px-4 py-2.5 text-sm hover:bg-blue-50 cursor-pointer"
-                      >
-                        {item.distributorName} | {item.customerNameKo} | {item.productName}
+              {mondayDistSearch && mondayDistSearch !== distributorName && (() => {
+                const q = mondayDistSearch.trim().toLowerCase();
+                const matched = productFilteredMondayItems.filter((i) =>
+                  (i.distributorName || '').toLowerCase().includes(q)
+                );
+                return (
+                  <ul className="mt-1 border border-slate-200 rounded-lg bg-white shadow-md max-h-48 overflow-y-auto divide-y">
+                    {matched.length === 0 ? (
+                      <li className="px-4 py-2.5 text-xs text-slate-500">
+                        일치하는 {product} Pending 항목이 없습니다.
                       </li>
-                    ))}
-                </ul>
-              )}
+                    ) : (
+                      matched.map((item) => (
+                        <li
+                          key={item.id}
+                          onClick={() => selectMondayItem(item)}
+                          className="px-4 py-2.5 text-sm hover:bg-blue-50 cursor-pointer"
+                        >
+                          {item.distributorName} | {item.customerNameKo} | {item.productName}
+                        </li>
+                      ))
+                    )}
+                  </ul>
+                );
+              })()}
             </div>
 
             <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 text-sm">
