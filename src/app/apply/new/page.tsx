@@ -50,7 +50,7 @@ const MONDAY_PRODUCT_MATCHERS: Record<ProductType, { short: string; full: string
   nA: { short: 'na', full: 'navify analytics' },
 };
 
-function matchesSelectedProduct(systemValue: string, selectedProduct: ProductType | ''): boolean {
+function matchesSelectedProduct(systemValue?: string, selectedProduct: ProductType | ''): boolean {
   if (!selectedProduct) return true;
   const matcher = MONDAY_PRODUCT_MATCHERS[selectedProduct];
   if (!matcher) return true;
@@ -284,7 +284,7 @@ export default function NewLicenseApplyPage() {
   }, [sheetUnifiedSearch, sheetRows]);
 
   const productFilteredMondayItems = useMemo(() => {
-    return mondayItems.filter((item) => matchesSelectedProduct(item.productName, product));
+    return mondayItems.filter((item) => matchesSelectedProduct(item.productName ?? '', product));
   }, [mondayItems, product]);
 
   const handleEnglishNameChange = (val: string) => {
