@@ -19,6 +19,7 @@ import {
   Calendar,
   SlidersHorizontal,
   FileSpreadsheet,
+  Database,
 } from 'lucide-react';
 
 export interface AdminRequestItem {
@@ -50,6 +51,7 @@ export interface AdminRequestItem {
   smp_required: string;
   stage_durations: string;
   sheet_a_pushed_at?: string;
+  master_pushed_at?: string;
 }
 
 function getProcessStages(
@@ -134,6 +136,11 @@ function isNewApplyItem(sourceType: string): boolean {
   return sourceType === 'monday' || sourceType === 'sheets';
 }
 
+function isMasterReadyStage(progressStage: string): boolean {
+  const stage = String(progressStage || '').trim();
+  return stage === '라이센스 수령완료' || stage === 'REXIS 반영완료';
+}
+
 const PUBLIC_FIELD_OPTIONS: { key: string; label: string; defaultChecked: boolean }[] = [
   { key: 'request_date', label: '신청일', defaultChecked: true },
   { key: 'source_type', label: '신청 유형 (신규/변경/IRIS)', defaultChecked: true },
@@ -166,7 +173,8 @@ export default function AdminPage() {
 
   const [editingItem, setEditingItem] = useState<AdminRequestItem | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [pushingSheetAId, setPushingSheetAId] = useState<string | null>(null);
+  const [pushingSalesId, setPushingSalesId] = useState<string | null>(null);
+  const [pushingMasterId, setPushingMasterId] = useState<string | null>(null);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [newRecord, setNewRecord] = useState({
@@ -280,7 +288,7 @@ export default function AdminPage() {
     }
   };
 
-  const handlePushToSheetA = async (targetItem: AdminRequestItem, saveEditingFirst = false) => {
+  const handlePushToSalesPosting = async (targetItem: AdminRequestItem, saveEditingFirst = false) => {
     if (!isNewApplyItem(targetItem.source_type)) {
       alert('1번 신규 라이센스 신청 건만 Sales Posting에 입력할 수 있습니다.');
       return;
@@ -299,7 +307,6 @@ export default function AdminPage() {
     );
     if (!ok) return;
 
-    // 모달 안에서 수정한 내용(월금액, Size 등)이 있다면 먼저 원본 시트에 저장 후 Sales Posting에 반영
     if (saveEditingFirst && editingItem && editingItem.id === targetItem.id) {
       const saved = await handleSaveEdit(false);
       if (!saved) return;
@@ -309,7 +316,7 @@ export default function AdminPage() {
     const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
     if (!url) return;
 
-    setPushingSheetAId(targetItem.id);
+    setPushingSalesId(targetItem.id);
     try {
       const res = await fetchJsonp<{
         success?: boolean;
@@ -339,7 +346,71 @@ export default function AdminPage() {
     } catch {
       alert('네트워크 오류가 발생했습니다.');
     } finally {
-      setPushingSheetAId(null);
+      setPushingSalesId(null);
+    }
+  };
+
+  const handlePushToMasterFile = async (targetItem: AdminRequestItem, saveEditingFirst = false) => {
+    if (!isNewApplyItem(targetItem.source_type)) {
+      alert('1번 신규 라이센스 신청 건만 라이센스 마스터파일에 입력할 수 있습니다.');
+      return;
+    }
+    if (!isMasterReadyStage(targetItem.progress_stage)) {
+      alert('진행 단계가 [라이센스 수령완료] 또는 [REXIS 반영완료]일 때만 라이센스 마스터파일에 입력할 수 있습니다.');
+      return;
+    }
+    if (targetItem.master_pushed_at) {
+      alert(`이미 라이센스 마스터파일에 입력된 건입니다. (${targetItem.master_pushed_at})`);
+      return;
+    }
+
+    const ok = confirm(
+      `[${targetItem.product_name}] ${targetItem.customer_name} 건을\n라이센스 마스터파일에 자동 입력하시겠습니까?`
+    );
+    if (!ok) return;
+
+    if (saveEditingFirst && editingItem && editingItem.id === targetItem.id) {
+      const saved = await handleSaveEdit(false);
+      if (!saved) return;
+    }
+
+    const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
+    const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
+    if (!url) return;
+
+    setPushingMasterId(targetItem.id);
+    try {
+      const res = await fetchJsonp<{
+        success?: boolean;
+        pushedAt?: string;
+        targetTab?: string;
+        insertedRows?: number[];
+        error?: string;
+      }>(
+        `${url}?type=push_master&token=${token}&admin_pw=${encodeURIComponent(adminPw)}&id=${encodeURIComponent(targetItem.id)}`
+      );
+      if (!res.success) {
+        alert(res.error || '라이센스 마스터파일 입력 중 오류가 발생했습니다.');
+        return;
+      }
+
+      const pushedTime = res.pushedAt || '입력완료';
+      setItems((prev) =>
+        prev.map((it) =>
+          it.id === targetItem.id ? { ...it, master_pushed_at: pushedTime } : it
+        )
+      );
+      if (editingItem && editingItem.id === targetItem.id) {
+        setEditingItem((prev) => (prev ? { ...prev, master_pushed_at: pushedTime } : null));
+      }
+      const rowsLabel = Array.isArray(res.insertedRows) ? `${res.insertedRows.join(', ')}행` : '';
+      alert(
+        `라이센스 마스터파일 ('${res.targetTab || ''}' 탭 ${rowsLabel})에 정상 입력되었습니다.`
+      );
+    } catch {
+      alert('네트워크 오류가 발생했습니다.');
+    } finally {
+      setPushingMasterId(null);
     }
   };
 
@@ -473,7 +544,7 @@ export default function AdminPage() {
                 </h1>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                접수된 신청 건을 검수·수정한 뒤 <strong>현황판 공개 승인</strong>을 켜면 직원용 진행상황 현황판에 게시되며, 1번 신규 신청 건은 <strong>Sales Posting(SMP)</strong>에 자동 입력할 수 있습니다.
+                접수된 신청 건을 검수·수정한 뒤 <strong>현황판 공개 승인</strong>을 켜면 현황판에 게시되며, 1번 신규 신청 건은 <strong>Sales Posting</strong> 및 <strong>라이센스 마스터파일</strong>에 자동 입력할 수 있습니다.
               </p>
             </div>
 
@@ -550,9 +621,10 @@ export default function AdminPage() {
           ) : (
             filteredItems.map((item) => {
               const formMeta = getFormTypeLabel(item.source_type);
-              const eligibleForSheetA = isNewApplyItem(item.source_type);
-              const canClickSheetA =
-                eligibleForSheetA && item.is_public && !item.sheet_a_pushed_at;
+              const eligible = isNewApplyItem(item.source_type);
+              const masterReady = isMasterReadyStage(item.progress_stage);
+              const canClickSales = eligible && item.is_public && !item.sheet_a_pushed_at;
+              const canClickMaster = eligible && masterReady && !item.master_pushed_at;
 
               return (
                 <div
@@ -596,9 +668,15 @@ export default function AdminPage() {
                           </span>
                         )}
 
-                        {eligibleForSheetA && item.sheet_a_pushed_at && (
+                        {eligible && item.sheet_a_pushed_at && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-teal-50 text-teal-800 border border-teal-200">
                             <CheckCircle2 className="w-3 h-3" /> Sales Posting 입력완료 ({item.sheet_a_pushed_at})
+                          </span>
+                        )}
+
+                        {eligible && item.master_pushed_at && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-purple-50 text-purple-800 border border-purple-200">
+                            <CheckCircle2 className="w-3 h-3" /> 마스터파일 입력완료 ({item.master_pushed_at})
                           </span>
                         )}
                       </div>
@@ -617,33 +695,62 @@ export default function AdminPage() {
                     </div>
 
                     <div className="shrink-0 flex flex-wrap items-center gap-2">
-                      {eligibleForSheetA && (
-                        <button
-                          type="button"
-                          disabled={!canClickSheetA || pushingSheetAId === item.id}
-                          onClick={() => handlePushToSheetA(item, false)}
-                          title={
-                            item.sheet_a_pushed_at
-                              ? `이미 입력됨 (${item.sheet_a_pushed_at})`
-                              : !item.is_public
-                                ? '검수 완료(공개 승인 ON) 후 활성화됩니다'
-                                : 'Sales Posting(라이센스요청(SMP))에 자동 입력'
-                          }
-                          className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold rounded-xl border transition ${
-                            item.sheet_a_pushed_at
-                              ? 'bg-teal-50 text-teal-700 border-teal-200 cursor-not-allowed'
-                              : canClickSheetA
-                                ? 'bg-teal-600 hover:bg-teal-700 text-white border-teal-600 cursor-pointer shadow-2xs'
-                                : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
-                          }`}
-                        >
-                          <FileSpreadsheet className="w-3.5 h-3.5" />
-                          {pushingSheetAId === item.id
-                            ? '입력 중...'
-                            : item.sheet_a_pushed_at
-                              ? 'Sales Posting 입력됨'
-                              : 'Sales Posting (SMP) 입력'}
-                        </button>
+                      {eligible && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={!canClickSales || pushingSalesId === item.id}
+                            onClick={() => handlePushToSalesPosting(item, false)}
+                            title={
+                              item.sheet_a_pushed_at
+                                ? `이미 입력됨 (${item.sheet_a_pushed_at})`
+                                : !item.is_public
+                                  ? '검수 완료(공개 승인 ON) 후 활성화됩니다'
+                                  : 'Sales Posting(라이센스요청(SMP))에 자동 입력'
+                            }
+                            className={`inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-semibold rounded-xl border transition ${
+                              item.sheet_a_pushed_at
+                                ? 'bg-teal-50 text-teal-700 border-teal-200 cursor-not-allowed'
+                                : canClickSales
+                                  ? 'bg-teal-600 hover:bg-teal-700 text-white border-teal-600 cursor-pointer shadow-2xs'
+                                  : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                            }`}
+                          >
+                            <FileSpreadsheet className="w-3.5 h-3.5" />
+                            {pushingSalesId === item.id
+                              ? '입력 중...'
+                              : item.sheet_a_pushed_at
+                                ? 'Sales Posting 완료'
+                                : 'Sales Posting 입력'}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={!canClickMaster || pushingMasterId === item.id}
+                            onClick={() => handlePushToMasterFile(item, false)}
+                            title={
+                              item.master_pushed_at
+                                ? `이미 입력됨 (${item.master_pushed_at})`
+                                : !masterReady
+                                  ? '진행 단계가 [라이센스 수령완료] 또는 [REXIS 반영완료]일 때 활성화됩니다'
+                                  : '라이센스 마스터파일 해당 제품 탭에 자동 입력'
+                            }
+                            className={`inline-flex items-center gap-1.5 px-3 py-2.5 text-xs font-semibold rounded-xl border transition ${
+                              item.master_pushed_at
+                                ? 'bg-purple-50 text-purple-700 border-purple-200 cursor-not-allowed'
+                                : canClickMaster
+                                  ? 'bg-purple-600 hover:bg-purple-700 text-white border-purple-600 cursor-pointer shadow-2xs'
+                                  : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
+                            }`}
+                          >
+                            <Database className="w-3.5 h-3.5" />
+                            {pushingMasterId === item.id
+                              ? '입력 중...'
+                              : item.master_pushed_at
+                                ? '마스터파일 완료'
+                                : '마스터파일 입력'}
+                          </button>
+                        </>
                       )}
 
                       <button
@@ -705,7 +812,7 @@ export default function AdminPage() {
                     현황판 공개 승인 여부
                   </div>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    켜짐(ON) 상태로 저장해야만 일반 직원용 진행상황 현황판에 노출되며, Sales Posting 입력 버튼이 활성화됩니다.
+                    켜짐(ON) 상태로 저장해야만 현황판에 노출되며, Sales Posting 자동 입력 버튼이 활성화됩니다.
                   </p>
                 </div>
                 <button
@@ -723,47 +830,92 @@ export default function AdminPage() {
                 </button>
               </div>
 
-              {/* 1-2. [1번 신규 신청 전용] Sales Posting ('라이센스요청(SMP)') 자동 입력 패널 */}
+              {/* 1-2. [1번 신규 신청 전용] 외부 시트 2종 자동 입력 패널 */}
               {isNewApplyItem(editingItem.source_type) && (
-                <div className="p-4 rounded-xl border border-teal-200 bg-teal-50/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <div className="font-bold text-sm text-teal-950 flex items-center gap-1.5">
-                      <FileSpreadsheet className="w-4 h-4 text-teal-700" />
-                      Sales Posting (라이센스요청(SMP)) 자동 입력
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Sales Posting 입력 카드 */}
+                  <div className="p-4 rounded-xl border border-teal-200 bg-teal-50/60 flex flex-col justify-between gap-3">
+                    <div>
+                      <div className="font-bold text-sm text-teal-950 flex items-center gap-1.5">
+                        <FileSpreadsheet className="w-4 h-4 text-teal-700" />
+                        Sales Posting (SMP 요청)
+                      </div>
+                      <p className="text-xs text-teal-800 mt-1">
+                        {editingItem.sheet_a_pushed_at
+                          ? `입력 완료 (${editingItem.sheet_a_pushed_at})`
+                          : editingItem.is_public
+                            ? '수정사항 저장 후 Sales Posting에 자동 기입합니다.'
+                            : '상단 공개 승인 ON 후 활성화됩니다.'}
+                      </p>
                     </div>
-                    <p className="text-xs text-teal-800 mt-0.5">
-                      {editingItem.sheet_a_pushed_at
-                        ? `입력 완료됨 (${editingItem.sheet_a_pushed_at}) — 중복 입력이 차단되어 있습니다.`
-                        : editingItem.is_public
-                          ? '검수가 완료되었습니다. 아래 버튼을 누르면 수정사항 저장 후 Sales Posting에 자동 기입됩니다.'
-                          : '상단 공개 승인을 ON으로 전환한 뒤 클릭할 수 있습니다.'}
-                    </p>
+
+                    <button
+                      type="button"
+                      disabled={
+                        !editingItem.is_public ||
+                        !!editingItem.sheet_a_pushed_at ||
+                        pushingSalesId === editingItem.id ||
+                        isSaving
+                      }
+                      onClick={() => handlePushToSalesPosting(editingItem, true)}
+                      className={`w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold transition ${
+                        editingItem.sheet_a_pushed_at
+                          ? 'bg-teal-100 text-teal-800 cursor-not-allowed'
+                          : editingItem.is_public
+                            ? 'bg-teal-600 hover:bg-teal-700 text-white cursor-pointer shadow-xs'
+                            : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                      }`}
+                    >
+                      <FileSpreadsheet className="w-4 h-4" />
+                      {pushingSalesId === editingItem.id
+                        ? '입력 중...'
+                        : editingItem.sheet_a_pushed_at
+                          ? 'Sales Posting 입력완료'
+                          : 'Sales Posting 자동 입력'}
+                    </button>
                   </div>
 
-                  <button
-                    type="button"
-                    disabled={
-                      !editingItem.is_public ||
-                      !!editingItem.sheet_a_pushed_at ||
-                      pushingSheetAId === editingItem.id ||
-                      isSaving
-                    }
-                    onClick={() => handlePushToSheetA(editingItem, true)}
-                    className={`shrink-0 inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold transition ${
-                      editingItem.sheet_a_pushed_at
-                        ? 'bg-teal-100 text-teal-800 cursor-not-allowed'
-                        : editingItem.is_public
-                          ? 'bg-teal-600 hover:bg-teal-700 text-white cursor-pointer shadow-xs'
-                          : 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                    }`}
-                  >
-                    <FileSpreadsheet className="w-4 h-4" />
-                    {pushingSheetAId === editingItem.id
-                      ? 'Sales Posting 입력 중...'
-                      : editingItem.sheet_a_pushed_at
-                        ? 'Sales Posting 입력완료'
-                        : 'Sales Posting에 자동 입력'}
-                  </button>
+                  {/* 라이센스 마스터파일 입력 카드 */}
+                  <div className="p-4 rounded-xl border border-purple-200 bg-purple-50/60 flex flex-col justify-between gap-3">
+                    <div>
+                      <div className="font-bold text-sm text-purple-950 flex items-center gap-1.5">
+                        <Database className="w-4 h-4 text-purple-700" />
+                        라이센스 마스터파일
+                      </div>
+                      <p className="text-xs text-purple-800 mt-1">
+                        {editingItem.master_pushed_at
+                          ? `입력 완료 (${editingItem.master_pushed_at})`
+                          : isMasterReadyStage(editingItem.progress_stage)
+                            ? '수정사항 저장 후 제품 전용 탭에 자동 기입합니다.'
+                            : '진행 단계를 [라이센스 수령완료] 또는 [REXIS 반영완료]로 변경하면 활성화됩니다.'}
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={
+                        !isMasterReadyStage(editingItem.progress_stage) ||
+                        !!editingItem.master_pushed_at ||
+                        pushingMasterId === editingItem.id ||
+                        isSaving
+                      }
+                      onClick={() => handlePushToMasterFile(editingItem, true)}
+                      className={`w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-bold transition ${
+                        editingItem.master_pushed_at
+                          ? 'bg-purple-100 text-purple-800 cursor-not-allowed'
+                          : isMasterReadyStage(editingItem.progress_stage)
+                            ? 'bg-purple-600 hover:bg-purple-700 text-white cursor-pointer shadow-xs'
+                            : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                      }`}
+                    >
+                      <Database className="w-4 h-4" />
+                      {pushingMasterId === editingItem.id
+                        ? '입력 중...'
+                        : editingItem.master_pushed_at
+                          ? '마스터파일 입력완료'
+                          : '라이센스 마스터파일 자동 입력'}
+                    </button>
+                  </div>
                 </div>
               )}
 
