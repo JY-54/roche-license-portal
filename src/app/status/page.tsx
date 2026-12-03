@@ -22,6 +22,8 @@ import {
   MessageCircle,
   Activity,
   ChevronRight,
+  ChevronDown,
+  ChevronsUpDown,
   AlertTriangle,
   X,
   Send,
@@ -104,7 +106,10 @@ export default function PublicStatusBoardPage() {
   const [errorMsg, setErrorMsg] = useState('');
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'in_progress' | 'completed'>('all');
+  // 기본값: 진행 중
+  const [statusFilter, setStatusFilter] = useState<'all' | 'in_progress' | 'completed'>('in_progress');
+  // 개별 카드 펼침 상태
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   // 재신청 모달 상태
   const [reapplyTarget, setReapplyTarget] = useState<ReapplySourceItem | null>(null);
@@ -252,11 +257,31 @@ export default function PublicStatusBoardPage() {
     };
   }, [items]);
 
+  const allExpanded = useMemo(() => {
+    return filteredItems.length > 0 && filteredItems.every((it) => !!expandedIds[it.id]);
+  }, [filteredItems, expandedIds]);
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const handleToggleAll = () => {
+    if (allExpanded) {
+      setExpandedIds({});
+    } else {
+      const next: Record<string, boolean> = {};
+      filteredItems.forEach((it) => {
+        next[it.id] = true;
+      });
+      setExpandedIds(next);
+    }
+  };
+
   return (
-    <main className="min-h-screen bg-slate-50 py-10 px-4">
+    <main className="min-h-screen bg-slate-50 py-8 px-4">
       <div className="max-w-5xl mx-auto">
         {/* 상단 네비게이션 */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center justify-between mb-4">
           <Link
             href="/"
             className="inline-flex items-center gap-1.5 text-sm text-slate-600 hover:text-blue-600 font-medium"
@@ -276,70 +301,83 @@ export default function PublicStatusBoardPage() {
           </button>
         </div>
 
-        {/* 타이틀 및 요약 카드 */}
-        <div className="bg-white rounded-2xl shadow-xs border border-slate-200 p-6 sm:p-8 mb-6">
-          <div className="flex items-center gap-2.5 mb-1">
-            <Activity className="w-6 h-6 text-blue-600" />
-            <h1 className="text-2xl font-bold text-slate-900">
-              라이센스 신청 진행상황 현황판
-            </h1>
+        {/* 타이틀 및 슬림 요약 카드 */}
+        <div className="bg-white rounded-2xl shadow-xs border border-slate-200 p-5 sm:p-6 mb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <Activity className="w-5 h-5 text-blue-600" />
+                <h1 className="text-xl font-bold text-slate-900">
+                  라이센스 신청 진행상황 현황판
+                </h1>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                항목을 클릭하면 단계별 예상 소요기간, 상세 정보 및 관리자 안내메모를 확인할 수 있습니다.
+              </p>
+            </div>
+
+            {/* 슬림 요약 탭 */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setStatusFilter('in_progress')}
+                className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition cursor-pointer ${
+                  statusFilter === 'in_progress'
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-blue-50/60 text-blue-950 border-blue-200 hover:bg-blue-100/70'
+                }`}
+              >
+                진행 중 {counts.inProgress}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStatusFilter('completed')}
+                className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition cursor-pointer ${
+                  statusFilter === 'completed'
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-emerald-50/60 text-emerald-950 border-emerald-200 hover:bg-emerald-100/70'
+                }`}
+              >
+                처리 완료 {counts.completed}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStatusFilter('all')}
+                className={`px-3 py-1.5 rounded-lg border text-xs font-bold transition cursor-pointer ${
+                  statusFilter === 'all'
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                전체 {counts.total}
+              </button>
+            </div>
           </div>
-          <p className="text-sm text-slate-600">
-            접수 및 검수가 완료된 라이센스 발급·변경 건의 전체 진행 단계, 단계별 예상 소요기간 및 예상 수령일을 확인할 수 있습니다.
-          </p>
 
-          {/* 요약 카운트 바 */}
-          <div className="grid grid-cols-3 gap-3 mt-6">
-            <button
-              type="button"
-              onClick={() => setStatusFilter('all')}
-              className={`p-4 rounded-xl border text-left transition cursor-pointer ${
-                statusFilter === 'all'
-                  ? 'bg-slate-900 text-white border-slate-900'
-                  : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
-              }`}
-            >
-              <div className="text-xs opacity-80">전체 게시 건수</div>
-              <div className="text-2xl font-bold mt-1">{counts.total}건</div>
-            </button>
+          {/* 검색창 + 전체 펼치기/접기 버튼 */}
+          <div className="mt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="병원명(고객명), 대리점명, 제품명 또는 진행 단계로 검색하세요"
+                className="w-full pl-10 pr-4 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
 
             <button
               type="button"
-              onClick={() => setStatusFilter('in_progress')}
-              className={`p-4 rounded-xl border text-left transition cursor-pointer ${
-                statusFilter === 'in_progress'
-                  ? 'bg-blue-600 text-white border-blue-600'
-                  : 'bg-blue-50/60 text-blue-950 border-blue-200 hover:bg-blue-100/70'
-              }`}
+              onClick={handleToggleAll}
+              disabled={filteredItems.length === 0}
+              className="shrink-0 inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-700 text-xs font-semibold rounded-xl border border-slate-200 transition cursor-pointer"
             >
-              <div className="text-xs opacity-80">진행 중</div>
-              <div className="text-2xl font-bold mt-1">{counts.inProgress}건</div>
+              <ChevronsUpDown className="w-3.5 h-3.5" />
+              {allExpanded ? '전체 접기' : '전체 펼치기'}
             </button>
-
-            <button
-              type="button"
-              onClick={() => setStatusFilter('completed')}
-              className={`p-4 rounded-xl border text-left transition cursor-pointer ${
-                statusFilter === 'completed'
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-emerald-50/60 text-emerald-950 border-emerald-200 hover:bg-emerald-100/70'
-              }`}
-            >
-              <div className="text-xs opacity-80">처리 완료</div>
-              <div className="text-2xl font-bold mt-1">{counts.completed}건</div>
-            </button>
-          </div>
-
-          {/* 검색창 */}
-          <div className="mt-5 relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="병원명(고객명), 대리점명, 제품명 또는 진행 단계로 검색하세요"
-              className="w-full pl-10 pr-4 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
           </div>
         </div>
 
@@ -358,7 +396,7 @@ export default function PublicStatusBoardPage() {
             현재 표시할 진행상황 내역이 없습니다.
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-2.5">
             {filteredItems.map((item) => {
               const isEtcReapply = item.source_type === 'etc_reapply';
               const typeBadge = getSourceTypeBadge(item.source_type);
@@ -387,20 +425,92 @@ export default function PublicStatusBoardPage() {
               const activeIndex = matchedIdx !== -1 ? matchedIdx : 0;
               const isCustomStage = matchedIdx === -1 && currentStageName !== '';
               const completed = isCompletedStage(currentStageName);
+              const isExpanded = !!expandedIds[item.id];
+
+              const hasExtraDetails = !!(
+                item.size ||
+                item.sub_product_name ||
+                item.english_customer_name ||
+                item.product_code ||
+                item.customer_code ||
+                item.distributor_code ||
+                item.monthly_fee ||
+                item.requester_email
+              );
 
               return (
                 <div
                   key={item.id}
-                  className="bg-white rounded-2xl border border-slate-200 hover:border-blue-300 p-5 sm:p-6 shadow-2xs transition space-y-4"
+                  className={`bg-white rounded-xl border transition shadow-2xs ${
+                    isExpanded ? 'border-blue-300 ring-1 ring-blue-100' : 'border-slate-200 hover:border-blue-300'
+                  }`}
                 >
-                  {/* 1. 맨 위: 전체 진행 단계 프로그레스 바 + 예상 수령일 + 긴급 건 신청하기 버튼 */}
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5 sm:p-4">
-                    <div className="flex-1">
-                      <div className="text-[11px] font-semibold text-slate-500 mb-2">
-                        {isEtcReapply ? '진행 현황 단계' : '진행 현황 단계 및 단계별 예상 소요기간'}
+                  {/* 클릭 가능한 2줄 요약 헤더 */}
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => toggleExpand(item.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleExpand(item.id);
+                      }
+                    }}
+                    className="p-3.5 sm:px-4 sm:py-3.5 cursor-pointer select-none space-y-2.5"
+                  >
+                    {/* 1줄: [제품명] 병원명, 대리점명, 신청유형, 예상 수령일 + 펼침 아이콘 */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 min-w-0">
+                        <h2 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-1.5">
+                          <Building2 className="w-4 h-4 text-slate-400 shrink-0" />
+                          {item.product_name && (
+                            <span className="text-blue-700">[{item.product_name}]</span>
+                          )}
+                          <span>{item.customer_name || '(병원명 미기재)'}</span>
+                        </h2>
+
+                        {item.distributor_name && (
+                          <span className="text-xs text-slate-600">
+                            대리점: <strong className="font-semibold text-slate-800">{item.distributor_name}</strong>
+                          </span>
+                        )}
+
+                        {item.source_type !== undefined && (
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[11px] font-semibold border ${typeBadge.color}`}
+                          >
+                            {typeBadge.label}
+                          </span>
+                        )}
+
+                        {!isExpanded && item.admin_public_note && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                            <Info className="w-3 h-3" />
+                            메모
+                          </span>
+                        )}
                       </div>
 
-                      <div className="flex flex-wrap items-start gap-1.5 sm:gap-2">
+                      <div className="flex items-center gap-3 shrink-0 ml-auto">
+                        {!isEtcReapply && (
+                          <div className="flex items-center gap-1 text-xs font-bold text-slate-800 bg-slate-50 px-2.5 py-1 rounded-lg border border-slate-200">
+                            <Calendar className="w-3.5 h-3.5 text-blue-600" />
+                            <span className="text-[11px] font-medium text-slate-500">예상 수령일</span>
+                            <span>{resolvedExpectedDate || '확인 중'}</span>
+                          </div>
+                        )}
+
+                        <ChevronDown
+                          className={`w-4 h-4 text-slate-400 transition-transform ${
+                            isExpanded ? 'rotate-180 text-blue-600' : ''
+                          }`}
+                        />
+                      </div>
+                    </div>
+
+                    {/* 2줄: 전체 진행 단계 + 긴급 신청(또는 재신청) 버튼 */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                      <div className="flex flex-wrap items-center gap-1">
                         {stages.map((stageLabel, idx) => {
                           const isPassedOrCurrent = idx <= activeIndex;
                           const isCurrent = idx === activeIndex;
@@ -410,53 +520,35 @@ export default function PublicStatusBoardPage() {
                               : Math.min(idx, STEP_COLORS.length - 1);
                           const palette = STEP_COLORS[colorIdx];
 
-                          const expectedBizDaysText = formatExpectedBusinessDaysLabel(
-                            customDurations[stageLabel],
-                            stageLabel,
-                            item.source_type
-                          );
-
                           return (
-                            <div key={stageLabel} className="flex items-center gap-1.5 sm:gap-2">
-                              <div className="flex flex-col items-center">
-                                <span
-                                  style={
-                                    isPassedOrCurrent
-                                      ? {
-                                          backgroundColor: palette.bg,
-                                          color: palette.text,
-                                          borderColor: palette.border,
-                                        }
-                                      : undefined
-                                  }
-                                  className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
-                                    isPassedOrCurrent
-                                      ? isCurrent
-                                        ? 'ring-2 ring-offset-1 ring-slate-400 shadow-xs'
-                                        : 'opacity-95'
-                                      : 'bg-white text-slate-400 border-slate-200'
-                                  }`}
-                                >
-                                  {isPassedOrCurrent && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
-                                  <span>{stageLabel}</span>
-                                </span>
-
-                                {expectedBizDaysText && (
-                                  <span
-                                    className={`mt-1 text-[11px] font-medium ${
-                                      isPassedOrCurrent ? 'text-slate-700' : 'text-slate-400'
-                                    }`}
-                                  >
-                                    {expectedBizDaysText}
-                                  </span>
-                                )}
-                              </div>
+                            <div key={stageLabel} className="flex items-center gap-1">
+                              <span
+                                style={
+                                  isPassedOrCurrent
+                                    ? {
+                                        backgroundColor: palette.bg,
+                                        color: palette.text,
+                                        borderColor: palette.border,
+                                      }
+                                    : undefined
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold border transition ${
+                                  isPassedOrCurrent
+                                    ? isCurrent
+                                      ? 'ring-2 ring-offset-1 ring-slate-400 shadow-2xs'
+                                      : 'opacity-95'
+                                    : 'bg-white text-slate-400 border-slate-200'
+                                }`}
+                              >
+                                {isPassedOrCurrent && <CheckCircle2 className="w-3 h-3 shrink-0" />}
+                                <span>{stageLabel}</span>
+                              </span>
 
                               {idx < stages.length - 1 && (
                                 <ChevronRight
-                                  className={`w-4 h-4 shrink-0 ${
-                                    expectedBizDaysText ? 'mb-4' : ''
-                                  } ${idx < activeIndex ? 'text-slate-600' : 'text-slate-300'}`}
+                                  className={`w-3.5 h-3.5 shrink-0 ${
+                                    idx < activeIndex ? 'text-slate-600' : 'text-slate-300'
+                                  }`}
                                 />
                               )}
                             </div>
@@ -469,168 +561,145 @@ export default function PublicStatusBoardPage() {
                               backgroundColor: STEP_COLORS[1].bg,
                               color: STEP_COLORS[1].text,
                             }}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold shadow-xs"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-bold shadow-2xs"
                           >
                             현재 상태: {currentStageName}
                           </span>
                         )}
                       </div>
-                    </div>
 
-                    {/* 예상 수령일 + 긴급 건 신청하기 버튼 */}
-                    {(!isEtcReapply || !completed) && (
-                      <div className="lg:border-l lg:border-slate-200 lg:pl-4 shrink-0 flex flex-row lg:flex-col items-center lg:items-end justify-between gap-2 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-slate-200">
-                        {!isEtcReapply && (
-                          <div className="lg:text-right">
-                            <span className="text-[11px] font-semibold text-slate-500 block">
-                              예상 수령일
-                            </span>
-                            <div className="text-sm font-bold text-slate-900 mt-0.5 flex items-center lg:justify-end gap-1.5">
-                              <Calendar className="w-4 h-4 text-blue-600" />
-                              <span>{resolvedExpectedDate || '확인 중'}</span>
-                            </div>
-                          </div>
-                        )}
-
-                        {!completed && (
+                      <div className="shrink-0 ml-auto">
+                        {!completed ? (
                           <button
                             type="button"
-                            onClick={() => handleOpenUrgentModal(item, resolvedExpectedDate)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-xs font-bold transition cursor-pointer"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenUrgentModal(item, resolvedExpectedDate);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-[11px] font-bold transition cursor-pointer"
                           >
-                            <AlertTriangle className="w-3.5 h-3.5 text-red-600" />
+                            <AlertTriangle className="w-3 h-3 text-red-600" />
                             긴급 건 신청하기
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setReapplyTarget(item);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-300 rounded-lg text-[11px] font-bold transition cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3 text-purple-600" />
+                            재신청
                           </button>
                         )}
                       </div>
-                    )}
-                  </div>
-
-                  {/* 2. 중간: 병원명 + 제품명 + 대리점명 행 (우측 끝: 처리완료 시 '재신청' 버튼) */}
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                        {(item.customer_name || item.product_name) && (
-                          <h2 className="text-lg font-bold text-slate-900 flex flex-wrap items-center gap-2">
-                            <Building2 className="w-4 h-4 text-slate-400 shrink-0" />
-                            <span>{item.customer_name}</span>
-                            {item.product_name && (
-                              <span className="text-blue-700">
-                                [{item.product_name}]
-                              </span>
-                            )}
-                          </h2>
-                        )}
-                        {item.distributor_name && (
-                          <span className="text-sm text-slate-600">
-                            대리점:{' '}
-                            <strong className="font-semibold text-slate-800">
-                              {item.distributor_name}
-                            </strong>
-                          </span>
-                        )}
-                      </div>
-
-                      {completed && (
-                        <button
-                          type="button"
-                          onClick={() => setReapplyTarget(item)}
-                          className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-300 rounded-lg text-xs font-bold transition cursor-pointer"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5 text-purple-600" />
-                          재신청
-                        </button>
-                      )}
                     </div>
+                  </div>
 
-                    {(item.size ||
-                      item.sub_product_name ||
-                      item.english_customer_name ||
-                      item.product_code ||
-                      item.customer_code ||
-                      item.distributor_code ||
-                      item.monthly_fee ||
-                      item.requester_email) && (
-                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 bg-slate-50 px-3.5 py-2 rounded-xl border border-slate-100">
-                        {item.size && (
-                          <span>
-                            <b>Size/Cores:</b> {item.size}
+                  {/* 펼쳤을 때 표시되는 상세 영역 */}
+                  {isExpanded && (
+                    <div className="px-4 pb-4 pt-3 border-t border-slate-100 bg-slate-50/60 rounded-b-xl space-y-3">
+                      {/* 단계별 예상 소요기간 (기타문의 제외) */}
+                      {!isEtcReapply && (
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                          <span className="font-semibold text-slate-500">단계별 예상 소요기간:</span>
+                          {stages.map((stageLabel) => {
+                            const label = formatExpectedBusinessDaysLabel(
+                              customDurations[stageLabel],
+                              stageLabel,
+                              item.source_type
+                            );
+                            if (!label) return null;
+                            return (
+                              <span
+                                key={stageLabel}
+                                className="px-2 py-0.5 bg-white border border-slate-200 rounded-md text-[11px]"
+                              >
+                                <strong className="text-slate-700">{stageLabel}</strong> · {label}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* 상세 필드 정보 */}
+                      {hasExtraDetails && (
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 bg-white px-3.5 py-2.5 rounded-xl border border-slate-200">
+                          {item.size && (
+                            <span>
+                              <b>Size/Cores:</b> {item.size}
+                            </span>
+                          )}
+                          {item.sub_product_name && (
+                            <span>
+                              <b>세부제품:</b> {item.sub_product_name}
+                            </span>
+                          )}
+                          {item.english_customer_name && (
+                            <span>
+                              <b>영문고객명:</b> {item.english_customer_name}
+                            </span>
+                          )}
+                          {item.product_code && (
+                            <span>
+                              <b>제품번호:</b> {item.product_code}
+                            </span>
+                          )}
+                          {item.customer_code && (
+                            <span>
+                              <b>고객번호/SN:</b> {item.customer_code}
+                            </span>
+                          )}
+                          {item.distributor_code && (
+                            <span>
+                              <b>대리점번호:</b> {item.distributor_code}
+                            </span>
+                          )}
+                          {item.monthly_fee && (
+                            <span>
+                              <b>상세내용:</b> {item.monthly_fee}
+                            </span>
+                          )}
+                          {item.requester_email && (
+                            <span>
+                              <b>신청자:</b> {item.requester_email}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      {/* 관리자 안내메모 */}
+                      {item.admin_public_note && (
+                        <div className="flex items-start gap-2 text-xs text-blue-900 bg-blue-50/90 border border-blue-200 px-3.5 py-2.5 rounded-xl">
+                          <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                          <span>{item.admin_public_note}</span>
+                        </div>
+                      )}
+
+                      {/* 하단 부가 배지 (사업부 / 과금 / 신청일) */}
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {item.division && (
+                          <span className="px-2.5 py-0.5 rounded-md text-xs font-medium bg-white border border-slate-200 text-slate-700">
+                            {item.division}
                           </span>
                         )}
-                        {item.sub_product_name && (
-                          <span>
-                            <b>세부제품:</b> {item.sub_product_name}
+
+                        {item.billing_type && (
+                          <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                            {item.billing_type}
                           </span>
                         )}
-                        {item.english_customer_name && (
-                          <span>
-                            <b>영문고객명:</b> {item.english_customer_name}
-                          </span>
-                        )}
-                        {item.product_code && (
-                          <span>
-                            <b>제품번호:</b> {item.product_code}
-                          </span>
-                        )}
-                        {item.customer_code && (
-                          <span>
-                            <b>고객번호/SN:</b> {item.customer_code}
-                          </span>
-                        )}
-                        {item.distributor_code && (
-                          <span>
-                            <b>대리점번호:</b> {item.distributor_code}
-                          </span>
-                        )}
-                        {item.monthly_fee && (
-                          <span>
-                            <b>상세내용:</b> {item.monthly_fee}
-                          </span>
-                        )}
-                        {item.requester_email && (
-                          <span>
-                            <b>신청자:</b> {item.requester_email}
+
+                        {formattedRequestDate && (
+                          <span className="text-xs text-slate-400 ml-auto">
+                            신청일: {formattedRequestDate}
                           </span>
                         )}
                       </div>
-                    )}
-
-                    {item.admin_public_note && (
-                      <div className="flex items-start gap-2 text-xs text-blue-900 bg-blue-50/80 border border-blue-200 px-3.5 py-2.5 rounded-xl">
-                        <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-                        <span>{item.admin_public_note}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 3. 맨 아래: 신청유형 / 사업부 / 과금 / 신청일 배지 */}
-                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2">
-                    {item.source_type !== undefined && (
-                      <span
-                        className={`px-2.5 py-0.5 rounded-md text-xs font-semibold border ${typeBadge.color}`}
-                      >
-                        {typeBadge.label}
-                      </span>
-                    )}
-
-                    {item.division && (
-                      <span className="px-2.5 py-0.5 rounded-md text-xs font-medium bg-slate-100 text-slate-700">
-                        {item.division}
-                      </span>
-                    )}
-
-                    {item.billing_type && (
-                      <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                        {item.billing_type}
-                      </span>
-                    )}
-
-                    {formattedRequestDate && (
-                      <span className="text-xs text-slate-400 ml-auto">
-                        신청일: {formattedRequestDate}
-                      </span>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               );
             })}
