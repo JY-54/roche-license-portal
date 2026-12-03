@@ -273,14 +273,16 @@ export function FinalSubmitSection({
         )}
       </div>
 
-      <ExpectedReceiptBox
-        sourceType={sourceType}
-        productName={productName}
-        isUrgent={isUrgent}
-        onUrgentChange={onUrgentChange}
-        desiredDate={desiredDate}
-        onDesiredDateChange={onDesiredDateChange}
-      />
+      {sourceType !== 'etc_reapply' && (
+        <ExpectedReceiptBox
+          sourceType={sourceType}
+          productName={productName}
+          isUrgent={isUrgent}
+          onUrgentChange={onUrgentChange}
+          desiredDate={desiredDate}
+          onDesiredDateChange={onDesiredDateChange}
+        />
+      )}
 
       {onBack ? (
         <div className="flex gap-3">

@@ -4,6 +4,11 @@ export function getProcessStages(
   productName?: string,
   smpRequired?: string
 ): string[] {
+  // 5. 기타문의 폼
+  if (sourceType === 'etc_reapply') {
+    return ['이슈접수', '해결'];
+  }
+
   // 4. Cache 라이센스 파일 요청 폼
   if (sourceType === 'cache_file_request') {
     return ['접수완료', '글로벌팀 메일문의중', '라이센스 수령완료'];
@@ -37,6 +42,7 @@ export function getProcessStages(
 
 // 단계별 기본 영업일(숫자) 반환
 export function getDefaultStageBusinessDays(stageName: string, sourceType?: string): number {
+  if (sourceType === 'etc_reapply' || stageName === '이슈접수' || stageName === '해결') return 0;
   if (stageName.includes('완료') && stageName !== '접수완료') return 0;
   if (stageName === '신청접수' || stageName === '접수완료') return 1;
   if (stageName.includes('SMP')) return 3;
@@ -51,6 +57,7 @@ export function extractBusinessDaysNumber(
   fallbackStage?: string,
   sourceType?: string
 ): number {
+  if (sourceType === 'etc_reapply') return 0;
   if (durationText !== undefined && durationText !== null) {
     const trimmed = String(durationText).trim();
     if (trimmed === '') return 0;
@@ -66,6 +73,7 @@ export function formatExpectedBusinessDaysLabel(
   stageName?: string,
   sourceType?: string
 ): string {
+  if (sourceType === 'etc_reapply' || stageName === '이슈접수' || stageName === '해결') return '';
   if (stageName && stageName.includes('완료') && stageName !== '접수완료') return '';
   if (durationText !== undefined && durationText !== null) {
     const trimmed = String(durationText).trim();
@@ -125,6 +133,11 @@ export function calculateExpectedReceiptInfo(params: {
   baseDate?: string;
   stageDurationsJson?: string;
 }): { totalBusinessDays: number; expectedDate: string } {
+  // 기타문의는 예상 영업일을 계산하지 않음
+  if (params.sourceType === 'etc_reapply') {
+    return { totalBusinessDays: 0, expectedDate: '' };
+  }
+
   const stages = getProcessStages(params.sourceType, params.productName, params.smpRequired);
   const customMap = parseStageDurations(params.stageDurationsJson);
 

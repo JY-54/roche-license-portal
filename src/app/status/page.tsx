@@ -95,7 +95,7 @@ function getSourceTypeBadge(sourceType?: string) {
 }
 
 function isCompletedStage(stage: string) {
-  return stage.includes('완료') && stage !== '접수완료';
+  return stage === '해결' || (stage.includes('완료') && stage !== '접수완료');
 }
 
 export default function PublicStatusBoardPage() {
@@ -360,6 +360,7 @@ export default function PublicStatusBoardPage() {
         ) : (
           <div className="space-y-4">
             {filteredItems.map((item) => {
+              const isEtcReapply = item.source_type === 'etc_reapply';
               const typeBadge = getSourceTypeBadge(item.source_type);
               const formattedRequestDate = formatDisplayDate(item.request_date);
               const explicitExpectedDate = formatDisplayDate(item.expected_date);
@@ -371,7 +372,9 @@ export default function PublicStatusBoardPage() {
                 baseDate: formattedRequestDate || undefined,
                 stageDurationsJson: item.stage_durations,
               });
-              const resolvedExpectedDate = explicitExpectedDate || autoCalc.expectedDate;
+              const resolvedExpectedDate = isEtcReapply
+                ? ''
+                : explicitExpectedDate || autoCalc.expectedDate;
 
               const stages = getProcessStages(
                 item.source_type,
@@ -394,7 +397,7 @@ export default function PublicStatusBoardPage() {
                   <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3.5 sm:p-4">
                     <div className="flex-1">
                       <div className="text-[11px] font-semibold text-slate-500 mb-2">
-                        진행 현황 단계 및 단계별 예상 소요기간
+                        {isEtcReapply ? '진행 현황 단계' : '진행 현황 단계 및 단계별 예상 소요기간'}
                       </div>
 
                       <div className="flex flex-wrap items-start gap-1.5 sm:gap-2">
@@ -402,7 +405,9 @@ export default function PublicStatusBoardPage() {
                           const isPassedOrCurrent = idx <= activeIndex;
                           const isCurrent = idx === activeIndex;
                           const colorIdx =
-                            stages.length === 3 && idx === 2 ? 3 : Math.min(idx, STEP_COLORS.length - 1);
+                            (stages.length === 2 && idx === 1) || (stages.length === 3 && idx === 2)
+                              ? 3
+                              : Math.min(idx, STEP_COLORS.length - 1);
                           const palette = STEP_COLORS[colorIdx];
 
                           const expectedBizDaysText = formatExpectedBusinessDaysLabel(
@@ -473,28 +478,32 @@ export default function PublicStatusBoardPage() {
                     </div>
 
                     {/* 예상 수령일 + 긴급 건 신청하기 버튼 */}
-                    <div className="lg:border-l lg:border-slate-200 lg:pl-4 shrink-0 flex flex-row lg:flex-col items-center lg:items-end justify-between gap-2 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-slate-200">
-                      <div className="lg:text-right">
-                        <span className="text-[11px] font-semibold text-slate-500 block">
-                          예상 수령일
-                        </span>
-                        <div className="text-sm font-bold text-slate-900 mt-0.5 flex items-center lg:justify-end gap-1.5">
-                          <Calendar className="w-4 h-4 text-blue-600" />
-                          <span>{resolvedExpectedDate || '확인 중'}</span>
-                        </div>
-                      </div>
+                    {(!isEtcReapply || !completed) && (
+                      <div className="lg:border-l lg:border-slate-200 lg:pl-4 shrink-0 flex flex-row lg:flex-col items-center lg:items-end justify-between gap-2 pt-2.5 lg:pt-0 border-t lg:border-t-0 border-slate-200">
+                        {!isEtcReapply && (
+                          <div className="lg:text-right">
+                            <span className="text-[11px] font-semibold text-slate-500 block">
+                              예상 수령일
+                            </span>
+                            <div className="text-sm font-bold text-slate-900 mt-0.5 flex items-center lg:justify-end gap-1.5">
+                              <Calendar className="w-4 h-4 text-blue-600" />
+                              <span>{resolvedExpectedDate || '확인 중'}</span>
+                            </div>
+                          </div>
+                        )}
 
-                      {!completed && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenUrgentModal(item, resolvedExpectedDate)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-xs font-bold transition cursor-pointer"
-                        >
-                          <AlertTriangle className="w-3.5 h-3.5 text-red-600" />
-                          긴급 건 신청하기
-                        </button>
-                      )}
-                    </div>
+                        {!completed && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenUrgentModal(item, resolvedExpectedDate)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-lg text-xs font-bold transition cursor-pointer"
+                          >
+                            <AlertTriangle className="w-3.5 h-3.5 text-red-600" />
+                            긴급 건 신청하기
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* 2. 중간: 병원명 + 제품명 + 대리점명 행 (우측 끝: 처리완료 시 '재신청' 버튼) */}
@@ -671,7 +680,13 @@ export default function PublicStatusBoardPage() {
               <strong>
                 {urgentTarget.item.customer_name} [{urgentTarget.item.product_name}]
               </strong>{' '}
-              건의 기존 예상 수령일은 <strong>{urgentTarget.resolvedExpectedDate}</strong>입니다.
+              {urgentTarget.resolvedExpectedDate ? (
+                <>
+                  건의 기존 예상 수령일은 <strong>{urgentTarget.resolvedExpectedDate}</strong>입니다.
+                </>
+              ) : (
+                <>건에 대한 긴급 처리를 요청합니다.</>
+              )}
             </p>
 
             {urgentSubmitted ? (

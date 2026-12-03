@@ -59,6 +59,9 @@ function getProcessStages(
   productName: string,
   smpRequired: string
 ): string[] {
+  if (sourceType === 'etc_reapply') {
+    return ['이슈접수', '해결'];
+  }
   if (sourceType === 'cache_file_request') {
     return ['접수완료', '글로벌팀 메일문의중', '라이센스 수령완료'];
   }
@@ -84,6 +87,7 @@ function getProcessStages(
 }
 
 function getDefaultStageDuration(stageName: string, sourceType?: string): string {
+  if (sourceType === 'etc_reapply' || stageName === '이슈접수' || stageName === '해결') return '';
   if (stageName.includes('완료') && stageName !== '접수완료') return '';
   if (stageName === '신청접수' || stageName === '접수완료') return '1영업일 예상';
   if (stageName.includes('SMP')) return '3영업일 예상';
@@ -128,6 +132,9 @@ function getFormTypeLabel(sourceType: string): { label: string; isStatusTarget: 
   }
   if (sourceType === 'cache_file_request') {
     return { label: '4. Cache 파일요청', isStatusTarget: true };
+  }
+  if (sourceType === 'etc_reapply') {
+    return { label: '5. 기타문의', isStatusTarget: true };
   }
   return { label: '1. 신규 신청', isStatusTarget: true };
 }
@@ -1023,7 +1030,7 @@ export default function AdminPage() {
                         );
                       })}
                   </div>
-                </div>
+                </div>  
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
@@ -1039,19 +1046,21 @@ export default function AdminPage() {
                       className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-semibold"
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      예상 작업 완료일
-                    </label>
-                    <input
-                      type="date"
-                      value={editingItem.expected_date}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, expected_date: e.target.value })
-                      }
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
-                    />
-                  </div>
+                  {editingItem.source_type !== 'etc_reapply' && (
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        예상 작업 완료일
+                      </label>
+                      <input
+                        type="date"
+                        value={editingItem.expected_date}
+                        onChange={(e) =>
+                          setEditingItem({ ...editingItem, expected_date: e.target.value })
+                        }
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -1091,18 +1100,19 @@ export default function AdminPage() {
                   <div>
                     <label className="block font-semibold text-slate-600 mb-1">신청 유형</label>
                     <select
-                      value={editingItem.source_type}
-                      onChange={(e) =>
-                        setEditingItem({ ...editingItem, source_type: e.target.value })
-                      }
-                      className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
-                    >
-                      <option value="monday">1. 신규 신청 (먼데이)</option>
-                      <option value="sheets">1. 신규 신청 (직접입력)</option>
-                      <option value="change_request">2. 라이센스 정보변경</option>
-                      <option value="iris_upgrade">3. Cache → IRIS 업그레이드</option>
-                      <option value="cache_file_request">4. Cache 라이센스 파일요청</option>
-                    </select>
+                    value={editingItem.source_type}
+                    onChange={(e) =>
+                      setEditingItem({ ...editingItem, source_type: e.target.value })
+                    }
+                    className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg"
+                  >
+                    <option value="monday">1. 신규 신청 (먼데이)</option>
+                    <option value="sheets">1. 신규 신청 (직접입력)</option>
+                    <option value="change_request">2. 라이센스 정보변경</option>
+                    <option value="iris_upgrade">3. Cache → IRIS 업그레이드</option>
+                    <option value="cache_file_request">4. Cache 라이센스 파일요청</option>
+                    <option value="etc_reapply">5. 기타문의</option>
+                  </select>
                   </div>
 
                   <div>
@@ -1345,6 +1355,7 @@ export default function AdminPage() {
                         change_request: '정보변경',
                         iris_upgrade: 'IRIS업그레이드',
                         cache_file_request: 'Cache 파일 요청',
+                        etc_reapply: '기타문의',
                       };
                       setNewRecord({
                         ...newRecord,
@@ -1359,6 +1370,7 @@ export default function AdminPage() {
                     <option value="change_request">2. 정보변경</option>
                     <option value="iris_upgrade">3. Cache → IRIS 업그레이드</option>
                     <option value="cache_file_request">4. Cache 라이센스 파일요청</option>
+                    <option value="etc_reapply">5. 기타문의</option>
                   </select>
                 </div>
 
