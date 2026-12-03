@@ -791,12 +791,7 @@ export default function AdminPage() {
       </div>
 
       {/* 모달 1: 신청 건 검수, 수정, 진행단계 변경 및 현황판 공개 통제 모달 */}
-      {editingItem.source_type === 'iris_upgrade' &&
-                (editingItem.monthly_fee || '').includes('기존 IRIS 라이센스와 별도 건 신청') && (
-                  <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-900">
-                    기존 IRIS 라이센스와 별도 건 신청 (동일 고객명 내 타 시스템·타 Core SN 여부 확인)
-                  </div>
-                )}
+      {/* 모달 1: 신청 건 검수, 수정, 진행단계 변경 및 현황판 공개 통제 모달 */}
       {editingItem && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-200 p-6 sm:p-8">
@@ -817,6 +812,13 @@ export default function AdminPage() {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {editingItem.source_type === 'iris_upgrade' &&
+              (editingItem.monthly_fee || '').includes('기존 IRIS 라이센스와 별도 건 신청') && (
+                <div className="mb-5 p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-900">
+                  기존 IRIS 라이센스와 별도 건 신청 (동일 고객명 내 타 시스템·타 Core SN 여부 확인)
+                </div>
+              )}
 
             <div className="space-y-6">
               {/* 1. 현황판 공개 승인 스위치 */}
