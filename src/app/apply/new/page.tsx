@@ -68,6 +68,7 @@ function matchesSelectedProduct(systemValue: string, selectedProduct: ProductTyp
 
 export default function NewLicenseApplyPage() {
   const [product, setProduct] = useState<ProductType | ''>('');
+  const [gdcCompleted, setGdcCompleted] = useState(false);
   const [comment, setComment] = useState('');
 
   // nDP 세부 제품 선택 상태
@@ -217,6 +218,7 @@ export default function NewLicenseApplyPage() {
       skipProductResetRef.current = false;
       return;
     }
+    setGdcCompleted(false);
     setSelectedNdpSubProducts([]);
     setIsCustomNdpSubProduct(false);
     setCustomNdpSubName('');
@@ -336,6 +338,7 @@ export default function NewLicenseApplyPage() {
       }
     }
     if (product === 'nQP' && !labId.trim()) return alert('nQP 제품은 Lab ID가 필수입니다.');
+    if (!gdcCompleted) return alert('GDC 생성 완료 여부를 확인하고 체크해주세요.');
     if (!billingType) return alert('과금 또는 데모를 선택해주세요.');
     if (billingType === '데모' && !demoPeriod.trim()) {
       return alert('데모 선택 시 평가기간을 입력해주세요. (예: 90일)');
@@ -675,7 +678,7 @@ export default function NewLicenseApplyPage() {
           </section>
         )}
 
-        {product === 'nQP' && (
+{product === 'nQP' && (
           <section className="mb-6 p-4 bg-blue-50/60 rounded-xl border border-blue-100">
             <label className="block text-sm font-semibold text-slate-800 mb-1">
               Lab ID <span className="text-red-500">*</span>
@@ -690,8 +693,34 @@ export default function NewLicenseApplyPage() {
           </section>
         )}
 
-        {/* Step 3. 과금 / 데모 선택 */}
+        {/* Step 2. GDC 생성 완료 확인 */}
         {product && (
+          <section className="mb-6">
+            <label className="block text-sm font-bold text-slate-800 mb-2">
+              Step 2. GDC 생성 완료 확인 <span className="text-red-500">*</span>
+            </label>
+            <label
+              className={`flex items-center justify-between gap-3 px-4 py-3 rounded-xl border text-sm transition cursor-pointer select-none ${
+                gdcCompleted
+                  ? 'bg-blue-50 border-blue-600 text-blue-950 font-semibold'
+                  : 'bg-white border-slate-300 text-slate-800 hover:bg-slate-50'
+              }`}
+            >
+              <span>
+                해당 건 GDC 생성이 완료되었습니다 <span className="text-red-500">*</span>
+              </span>
+              <input
+                type="checkbox"
+                checked={gdcCompleted}
+                onChange={(e) => setGdcCompleted(e.target.checked)}
+                className="w-4 h-4 accent-blue-600 shrink-0 cursor-pointer"
+              />
+            </label>
+          </section>
+        )}
+
+        {/* Step 3. 과금 / 데모 선택 */}
+        {product && gdcCompleted && (
           <section className="mb-6">
             <label className="block text-sm font-bold text-slate-800 mb-2">
               Step 3. 과금 / 데모 선택 <span className="text-red-500">*</span>
