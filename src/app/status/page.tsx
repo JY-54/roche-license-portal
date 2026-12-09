@@ -2,9 +2,9 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { fetchJsonp } from '@/lib/jsonp';
 import { ADMIN_CHAT_URL, ALLOWED_EMAIL_DOMAINS } from '@/lib/constants';
+import ReapplyModal, { ReapplySourceItem } from '@/components/ReapplyModal';
 import {
   getProcessStages,
   formatExpectedBusinessDaysLabel,
@@ -101,7 +101,6 @@ function isCompletedStage(stage: string) {
 }
 
 export default function PublicStatusBoardPage() {
-  const router = useRouter();
   const [items, setItems] = useState<PublicStatusItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
@@ -111,6 +110,9 @@ export default function PublicStatusBoardPage() {
   const [statusFilter, setStatusFilter] = useState<'all' | 'in_progress' | 'completed'>('in_progress');
   // 개별 카드 펼침 상태
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+
+  // 재신청 모달 상태
+  const [reapplyTarget, setReapplyTarget] = useState<ReapplySourceItem | null>(null);
 
   // 긴급 건 신청 모달 상태
   const [urgentTarget, setUrgentTarget] = useState<{
@@ -170,15 +172,6 @@ export default function PublicStatusBoardPage() {
     setUrgentComment('');
     setUrgentError('');
     setUrgentSubmitted(false);
-  };
-
-  const handleReapplyToEtcForm = (item: PublicStatusItem) => {
-    try {
-      sessionStorage.setItem('etc_reapply_source_item', JSON.stringify(item));
-    } catch {
-      // storage 접근 불가 환경 무시
-    }
-    router.push('/apply/etc');
   };
 
   const handleUrgentSubmit = async (e: React.FormEvent) => {
@@ -593,7 +586,7 @@ export default function PublicStatusBoardPage() {
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              handleReapplyToEtcForm(item);
+                              setReapplyTarget(item);
                             }}
                             className="inline-flex items-center gap-1 px-2.5 py-1 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-300 rounded-lg text-[11px] font-bold transition cursor-pointer"
                           >
@@ -726,6 +719,13 @@ export default function PublicStatusBoardPage() {
           </a>
         </div>
       </div>
+
+      {/* 처리 완료 건 재신청 연결 모달 (공통 진입점) */}
+      <ReapplyModal
+        isOpen={!!reapplyTarget}
+        onClose={() => setReapplyTarget(null)}
+        preselectedItem={reapplyTarget}
+      />
 
       {/* ===================================================================== */}
       {/* 현황판 내 긴급 건 신청하기 모달                                       */}
