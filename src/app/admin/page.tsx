@@ -21,6 +21,10 @@ import {
   FileSpreadsheet,
   Database,
   Mail,
+  Send,
+  MessageSquare,
+  Lightbulb,
+  ExternalLink,
 } from 'lucide-react';
 
 export interface AdminRequestItem {
@@ -55,6 +59,32 @@ export interface AdminRequestItem {
   master_pushed_at?: string;
   approval_mail_sent_at?: string;
 }
+
+export interface AdminQnaItem {
+  rowNumber: number;
+  created_at: string;
+  category: string;
+  content: string;
+  file_links: string;
+  email: string;
+  status: string;
+  reply_content?: string;
+  replied_at?: string;
+}
+
+export interface AdminFeedbackItem {
+  rowNumber: number;
+  created_at: string;
+  content: string;
+  email: string;
+  status: string;
+  reply_content?: string;
+  replied_at?: string;
+}
+
+type UnifiedInquiryItem =
+  | ({ kind: 'qna' } & AdminQnaItem)
+  | ({ kind: 'feedback' } & AdminFeedbackItem);
 
 function getProcessStages(
   sourceType: string,
@@ -190,8 +220,11 @@ export default function AdminPage() {
   const [isLoading, setIsLoading] = useState(false);
 
   const [items, setItems] = useState<AdminRequestItem[]>([]);
+  const [qnaItems, setQnaItems] = useState<AdminQnaItem[]>([]);
+  const [feedbackItems, setFeedbackItems] = useState<AdminFeedbackItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterMode, setFilterMode] = useState<'all' | 'public' | 'private' | 'target_only'>('target_only');
+  const [filterMode, setFilterMode] = useState<'all' | 'public' | 'private' | 'inquiries'>('all');
+  const [inquirySubFilter, setInquirySubFilter] = useState<'all' | 'qna' | 'feedback' | 'unanswered'>('all');
 
   const [editingItem, setEditingItem] = useState<AdminRequestItem | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -231,7 +264,12 @@ export default function AdminPage() {
     setIsLoading(true);
     setAuthError('');
     try {
-      const res = await fetchJsonp<{ items?: AdminRequestItem[]; error?: string }>(
+      const res = await fetchJsonp<{
+        items?: AdminRequestItem[];
+        qnaItems?: AdminQnaItem[];
+        feedbackItems?: AdminFeedbackItem[];
+        error?: string;
+      }>(
         `${url}?type=admin_list&token=${token}&admin_pw=${encodeURIComponent(pwToUse)}`
       );
       if (res.error) {
@@ -240,6 +278,8 @@ export default function AdminPage() {
       } else {
         setAdminPw(pwToUse);
         setItems(res.items || []);
+        setQnaItems(res.qnaItems || []);
+        setFeedbackItems(res.feedbackItems || []);
       }
     } catch {
       setAuthError('서버 통신 중 오류가 발생했습니다.');
@@ -258,23 +298,163 @@ export default function AdminPage() {
   };
 
   const filteredItems = useMemo(() => {
+    if (filterMode === 'inquiries') return [];
     const q = searchQuery.trim().toLowerCase();
     return items.filter((item) => {
-      const formMeta = getFormTypeLabel(item.source_type);
-      if (filterMode === 'target_only' && !formMeta.isStatusTarget) return false;
       if (filterMode === 'public' && !item.is_public) return false;
       if (filterMode === 'private' && item.is_public) return false;
 
       if (!q) return true;
       return (
-        item.customer_name.toLowerCase().includes(q) ||
-        item.distributor_name.toLowerCase().includes(q) ||
-        item.product_name.toLowerCase().includes(q) ||
-        item.id.toLowerCase().includes(q) ||
-        item.requester_email.toLowerCase().includes(q)
+        (item.customer_name || '').toLowerCase().includes(q) ||
+        (item.distributor_name || '').toLowerCase().includes(q) ||
+        (item.product_name || '').toLowerCase().includes(q) ||
+        (item.requester_email || '').toLowerCase().includes(q) ||
+        (item.id || '').toLowerCase().includes(q)
       );
     });
   }, [items, searchQuery, filterMode]);
+
+  const unifiedInquiries = useMemo<UnifiedInquiryItem[]>(() => {
+    const merged: UnifiedInquiryItem[] = [
+      ...qnaItems.map((q) => ({ kind: 'qna' as const, ...q })),
+      ...feedbackItems.map((f) => ({ kind: 'feedback' as const, ...f })),
+    ];
+    merged.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+    return merged;
+  }, [qnaItems, feedbackItems]);
+
+  const filteredInquiries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return unifiedInquiries.filter((it) => {
+      if (inquirySubFilter === 'qna' && it.kind !== 'qna') return false;
+      if (inquirySubFilter === 'feedback' && it.kind !== 'feedback') return false;
+      if (inquirySubFilter === 'unanswered') {
+        const isPending = it.kind === 'qna' ? it.status !== '답변완료' : it.status === '검토대기';
+        if (!isPending) return false;
+      }
+
+      if (!q) return true;
+      return (
+        it.content.toLowerCase().includes(q) ||
+        it.email.toLowerCase().includes(q) ||
+        it.status.toLowerCase().includes(q) ||
+        (it.kind === 'qna' && it.category.toLowerCase().includes(q))
+      );
+    });
+  }, [unifiedInquiries, inquirySubFilter, searchQuery]);
+
+  const unhandledInquiriesCount = useMemo(() => {
+    const qnaPending = qnaItems.filter((it) => it.status !== '답변완료').length;
+    const fbPending = feedbackItems.filter((it) => it.status === '검토대기').length;
+    return qnaPending + fbPending;
+  }, [qnaItems, feedbackItems]);
+
+  // 문의 및 피드백 답변 모달 상태
+  const [replyTarget, setReplyTarget] = useState<UnifiedInquiryItem | null>(null);
+  const [replyText, setReplyText] = useState('');
+  const [replyStatus, setReplyStatus] = useState('');
+  const [sendReplyEmail, setSendReplyEmail] = useState(true);
+  const [isSendingReply, setIsSendingReply] = useState(false);
+
+  const openInquiryReplyModal = (item: UnifiedInquiryItem) => {
+    const hasEmail = !!item.email && item.email !== '(미입력)';
+    setReplyTarget(item);
+    setReplyText(item.reply_content || '');
+    setSendReplyEmail(hasEmail);
+    setReplyStatus(hasEmail ? '답변완료' : '검토완료');
+  };
+
+  const handleSubmitInquiryReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!replyTarget) return;
+
+    const hasEmail = !!replyTarget.email && replyTarget.email !== '(미입력)';
+    if (sendReplyEmail && !hasEmail) {
+      alert('이메일이 입력되지 않은 항목은 메일 발송을 할 수 없습니다.');
+      return;
+    }
+    if (sendReplyEmail && !replyText.trim()) {
+      alert('답변 메일 내용을 입력해주세요.');
+      return;
+    }
+
+    const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
+    const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
+    if (!url) return;
+
+    const endpointType =
+      replyTarget.kind === 'qna' ? 'admin_reply_qna' : 'admin_reply_feedback';
+
+    setIsSendingReply(true);
+    try {
+      const payload = {
+        rowNumber: replyTarget.rowNumber,
+        reply_text: replyText.trim(),
+        send_email: sendReplyEmail,
+        new_status: replyStatus,
+      };
+      const encoded = encodeURIComponent(JSON.stringify(payload));
+      const res = await fetchJsonp<{
+        success?: boolean;
+        status?: string;
+        replied_at?: string;
+        threaded?: boolean;
+        error?: string;
+      }>(
+        `${url}?type=${endpointType}&token=${token}&admin_pw=${encodeURIComponent(adminPw)}&data=${encoded}`
+      );
+
+      if (!res.success) {
+        alert(res.error || '처리 중 오류가 발생했습니다.');
+        return;
+      }
+
+      const updatedStatus = res.status || replyStatus;
+      const updatedTime = res.replied_at || '';
+
+      if (replyTarget.kind === 'qna') {
+        setQnaItems((prev) =>
+          prev.map((it) =>
+            it.rowNumber === replyTarget.rowNumber
+              ? {
+                  ...it,
+                  status: updatedStatus,
+                  reply_content: replyText.trim() || it.reply_content,
+                  replied_at: updatedTime,
+                }
+              : it
+          )
+        );
+      } else {
+        setFeedbackItems((prev) =>
+          prev.map((it) =>
+            it.rowNumber === replyTarget.rowNumber
+              ? {
+                  ...it,
+                  status: updatedStatus,
+                  reply_content: replyText.trim() || it.reply_content,
+                  replied_at: updatedTime,
+                }
+              : it
+          )
+        );
+      }
+
+      alert(
+        sendReplyEmail
+          ? res.threaded
+            ? '기존 접수확인 메일의 답장으로 회신 및 상태 업데이트가 완료되었습니다.'
+            : '답변 메일 발송 및 상태 업데이트가 완료되었습니다.'
+          : '상태 및 메모가 저장되었습니다.'
+      );
+      setReplyTarget(null);
+    } catch {
+      alert('네트워크 오류가 발생했습니다.');
+    } finally {
+      setIsSendingReply(false);
+    }
+  };
 
   const handleSaveEdit = async (closeAfterSave = true): Promise<boolean> => {
     if (!editingItem) return false;
@@ -676,25 +856,48 @@ export default function AdminPage() {
           </div>
 
           {/* 필터 및 검색바 */}
-          <div className="mt-5 pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+          <div className="mt-4 pt-4 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex flex-wrap gap-1.5">
-              {[
-                { key: 'target_only', label: '현황판 대상(1~4번)' },
-                { key: 'all', label: '전체 접수내역' },
-                { key: 'private', label: '미승인(비공개)' },
-                { key: 'public', label: '승인완료(공개중)' },
-              ].map((tab) => (
+              {(
+                [
+                  { key: 'all', label: `전체 접수내역 (${items.length})` },
+                  {
+                    key: 'public',
+                    label: `승인완료(공개중) (${items.filter((i) => i.is_public).length})`,
+                  },
+                  {
+                    key: 'private',
+                    label: `미승인(비공개) (${items.filter((i) => !i.is_public).length})`,
+                  },
+                  {
+                    key: 'inquiries',
+                    label: `문의 및 피드백 (${unifiedInquiries.length})`,
+                    badge: unhandledInquiriesCount,
+                  },
+                ] as const
+              ).map((tab) => (
                 <button
                   key={tab.key}
                   type="button"
-                  onClick={() => setFilterMode(tab.key as typeof filterMode)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  onClick={() => setFilterMode(tab.key)}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                     filterMode === tab.key
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
                   }`}
                 >
-                  {tab.label}
+                  <span>{tab.label}</span>
+                  {'badge' in tab && tab.badge > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                        filterMode === tab.key
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'bg-red-500 text-white'
+                      }`}
+                    >
+                      미처리 {tab.badge}
+                    </span>
+                  )}
                 </button>
               ))}
             </div>
@@ -712,14 +915,165 @@ export default function AdminPage() {
           </div>
         </div>
 
-        {/* 신청 목록 */}
-        <div className="space-y-3">
-          {filteredItems.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-sm text-slate-500">
-              조건에 해당하는 신청 내역이 없습니다.
+        {/* 신청 목록 또는 문의 및 피드백 목록 */}
+        {isLoading ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-sm text-slate-500">
+            데이터를 불러오는 중입니다...
+          </div>
+        ) : filterMode === 'inquiries' ? (
+          <div className="space-y-3">
+            {/* 문의 및 피드백 탭 내 소분류 필터 */}
+            <div className="flex flex-wrap items-center gap-1.5 bg-white p-3 rounded-xl border border-slate-200">
+              {(
+                [
+                  { key: 'all', label: `전체 (${unifiedInquiries.length})` },
+                  { key: 'qna', label: `1:1 문의 (Q&A) (${qnaItems.length})` },
+                  { key: 'feedback', label: `기능 제안 (피드백) (${feedbackItems.length})` },
+                  { key: 'unanswered', label: `미답변 / 검토대기 (${unhandledInquiriesCount})` },
+                ] as const
+              ).map((sub) => (
+                <button
+                  key={sub.key}
+                  type="button"
+                  onClick={() => setInquirySubFilter(sub.key)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    inquirySubFilter === sub.key
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              ))}
             </div>
-          ) : (
-            filteredItems.map((item) => {
+
+            {filteredInquiries.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-sm text-slate-500">
+                표시할 문의 또는 피드백 내역이 없습니다.
+              </div>
+            ) : (
+              filteredInquiries.map((inq) => {
+                const isQna = inq.kind === 'qna';
+                const hasEmail = !!inq.email && inq.email !== '(미입력)';
+                const isDone = isQna ? inq.status === '답변완료' : inq.status !== '검토대기';
+
+                return (
+                  <div
+                    key={`${inq.kind}-${inq.rowNumber}`}
+                    className={`bg-white rounded-2xl border p-5 shadow-2xs transition ${
+                      isDone ? 'border-slate-200' : 'border-amber-300'
+                    }`}
+                  >
+                    <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                      <div className="space-y-2 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isQna ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              <MessageSquare className="w-3 h-3" /> 1:1 문의 (Q&A)
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                              <Lightbulb className="w-3 h-3" /> 기능 제안 (피드백)
+                            </span>
+                          )}
+
+                          {isQna && inq.category && (
+                            <span className="px-2.5 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-700">
+                              {inq.category}
+                            </span>
+                          )}
+
+                          <span
+                            className={`px-2.5 py-0.5 rounded-md text-xs font-bold ${
+                              isDone
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-red-100 text-red-700'
+                            }`}
+                          >
+                            {inq.status}
+                          </span>
+
+                          <span className="text-xs text-slate-400">
+                            접수: {inq.created_at}
+                          </span>
+                        </div>
+
+                        <div className="text-sm text-slate-900 whitespace-pre-wrap bg-slate-50 p-3.5 rounded-xl border border-slate-200/80">
+                          {inq.content}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                          <span>
+                            회신 이메일:{' '}
+                            <strong className="text-slate-800">{inq.email || '(미입력)'}</strong>
+                          </span>
+
+                          {isQna && inq.file_links && inq.file_links !== '첨부 없음' && (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-slate-700">첨부파일:</span>
+                              {inq.file_links.split('\n').map((line, i) => {
+                                const urlMatch = line.match(/(https?:\/\/[^\s]+)/);
+                                if (!urlMatch) return <span key={i}>{line}</span>;
+                                const label =
+                                  line.replace(urlMatch[0], '').replace(/:\s*$/, '').trim() ||
+                                  '파일 보기';
+                                return (
+                                  <a
+                                    key={i}
+                                    href={urlMatch[0]}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-blue-600 hover:underline font-medium"
+                                  >
+                                    {label} <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {inq.reply_content && (
+                          <div className="text-xs text-blue-950 bg-blue-50/80 border border-blue-200 px-3.5 py-2.5 rounded-xl space-y-1">
+                            <div className="font-bold text-blue-800">
+                              관리자 답변 / 메모 {inq.replied_at ? `(${inq.replied_at})` : ''}
+                            </div>
+                            <div className="whitespace-pre-wrap">{inq.reply_content}</div>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="shrink-0 flex items-center">
+                        <button
+                          type="button"
+                          onClick={() => openInquiryReplyModal(inq)}
+                          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                            hasEmail
+                              ? 'bg-blue-600 hover:bg-blue-700 text-white'
+                              : 'bg-slate-800 hover:bg-slate-700 text-white'
+                          }`}
+                        >
+                          <Mail className="w-3.5 h-3.5" />
+                          {hasEmail
+                            ? inq.reply_content
+                              ? '답변 수정 / 재발송'
+                              : '답변 메일 발송'
+                            : '검토 메모 / 상태 변경'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        ) : filteredItems.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-sm text-slate-500">
+            조건에 해당하는 신청 내역이 없습니다.
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredItems.map((item) => {
               const formMeta = getFormTypeLabel(item.source_type);
               const eligible = isNewApplyItem(item.source_type);
               const masterReady = isMasterReadyStage(item.progress_stage);
@@ -887,9 +1241,9 @@ export default function AdminPage() {
                   </div>
                 </div>
               );
-            })
-          )}
-        </div>
+            })}
+          </div>
+        )}
       </div>
 
       {/* 모달 1: 신청 건 검수, 수정, 진행단계 변경 및 현황판 공개 통제 모달 */}
@@ -1684,6 +2038,115 @@ export default function AdminPage() {
                 {isSaving ? '등록 중...' : '현황 등록하기'}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+
+      {/* ===================================================================== */}
+      {/* 문의(Q&A) 및 피드백 답변 메일 발송 / 상태 변경 모달                   */}
+      {/* ===================================================================== */}
+      {replyTarget && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full p-6 relative">
+            <button
+              type="button"
+              onClick={() => setReplyTarget(null)}
+              className="absolute right-4 top-4 text-slate-400 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <h2 className="text-lg font-bold text-slate-900 mb-1">
+              {replyTarget.kind === 'qna'
+                ? '1:1 문의 (Q&A) 답변하기'
+                : '기능 제안 (피드백) 회신 및 검토'}
+            </h2>
+            <p className="text-xs text-slate-500 mb-4">
+              수신 이메일:{' '}
+              <strong className="text-slate-800">{replyTarget.email || '(미입력)'}</strong> ·
+              접수일시: {replyTarget.created_at}
+            </p>
+
+            <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 text-xs text-slate-700 whitespace-pre-wrap max-h-36 overflow-y-auto mb-4">
+              {replyTarget.content}
+            </div>
+
+            <form onSubmit={handleSubmitInquiryReply} className="space-y-4 text-xs">
+              {replyTarget.email && replyTarget.email !== '(미입력)' && (
+                <label className="flex items-center gap-2 font-semibold text-slate-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={sendReplyEmail}
+                    onChange={(e) => setSendReplyEmail(e.target.checked)}
+                    className="w-4 h-4 accent-blue-600"
+                  />
+                  <span>작성자에게 답변 메일 발송 (기존 접수확인 메일 답장으로 회신)</span>
+                </label>
+              )}
+
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">
+                  {sendReplyEmail ? '답변 메일 본문 *' : '관리자 검토 메모 (선택)'}
+                </label>
+                <textarea
+                  rows={5}
+                  value={replyText}
+                  onChange={(e) => setReplyText(e.target.value)}
+                  placeholder={
+                    sendReplyEmail
+                      ? '문의자/제안자에게 발송할 답변 내용을 입력하세요.'
+                      : '내부 검토 메모를 남겨둘 수 있습니다.'
+                  }
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-800 mb-1">처리 상태</label>
+                <select
+                  value={replyStatus}
+                  onChange={(e) => setReplyStatus(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white"
+                >
+                  {replyTarget.kind === 'qna' ? (
+                    <>
+                      <option value="답변완료">답변완료</option>
+                      <option value="미답변">미답변</option>
+                    </>
+                  ) : (
+                    <>
+                      <option value="답변완료">답변완료</option>
+                      <option value="검토완료">검토완료</option>
+                      <option value="반영예정">반영예정</option>
+                      <option value="검토대기">검토대기</option>
+                    </>
+                  )}
+                </select>
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setReplyTarget(null)}
+                  className="flex-1 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold rounded-xl cursor-pointer"
+                >
+                  취소
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSendingReply}
+                  className="flex-2 py-2.5 px-5 bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Send className="w-4 h-4" />
+                  {isSendingReply
+                    ? '처리 중...'
+                    : sendReplyEmail
+                      ? '답변 메일 발송 및 저장'
+                      : '상태 및 메모 저장'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
