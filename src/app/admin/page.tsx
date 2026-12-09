@@ -20,6 +20,7 @@ import {
   SlidersHorizontal,
   FileSpreadsheet,
   Database,
+  Mail,
 } from 'lucide-react';
 
 export interface AdminRequestItem {
@@ -52,6 +53,7 @@ export interface AdminRequestItem {
   stage_durations: string;
   sheet_a_pushed_at?: string;
   master_pushed_at?: string;
+  approval_mail_sent_at?: string;
 }
 
 function getProcessStages(
@@ -195,6 +197,7 @@ export default function AdminPage() {
   const [isSaving, setIsSaving] = useState(false);
   const [pushingSalesId, setPushingSalesId] = useState<string | null>(null);
   const [pushingMasterId, setPushingMasterId] = useState<string | null>(null);
+  const [sendingApprovalMailId, setSendingApprovalMailId] = useState<string | null>(null);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [newRecord, setNewRecord] = useState({
@@ -431,6 +434,82 @@ export default function AdminPage() {
       alert('네트워크 오류가 발생했습니다.');
     } finally {
       setPushingMasterId(null);
+    }
+  };
+
+  const handleApproveAndSendEmail = async () => {
+    if (!editingItem) return;
+    if (!editingItem.requester_email?.trim()) {
+      alert('신청자 이메일 주소가 없습니다. 시트 또는 신청 정보를 확인해주세요.');
+      return;
+    }
+
+    const ok = confirm(
+      `현황판 공개를 승인(ON)하고, 신청자(${editingItem.requester_email})에게\n기존 접수확인 메일의 답장으로 현황판 등록 안내메일을 발송하시겠습니까?`
+    );
+    if (!ok) return;
+
+    const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
+    const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
+    if (!url) return;
+
+    setIsSaving(true);
+    setSendingApprovalMailId(editingItem.id);
+    try {
+      // 1. 공개 승인 ON 상태로 변경사항 먼저 저장
+      const approvedPayload: AdminRequestItem = {
+        ...editingItem,
+        is_public: true,
+        status: 'approved',
+      };
+      const encoded = encodeURIComponent(JSON.stringify(approvedPayload));
+      const saveRes = await fetchJsonp<{ success?: boolean; error?: string }>(
+        `${url}?type=admin_update&token=${token}&admin_pw=${encodeURIComponent(adminPw)}&data=${encoded}`
+      );
+      if (!saveRes.success) {
+        alert(saveRes.error || '공개 승인 저장 중 오류가 발생했습니다.');
+        return;
+      }
+
+      // 2. 신청자에게 현황판 등록 안내메일(답장 스레드) 발송
+      const statusUrl = `${window.location.origin}/status`;
+      const mailRes = await fetchJsonp<{
+        success?: boolean;
+        sentAt?: string;
+        threaded?: boolean;
+        error?: string;
+      }>(
+        `${url}?type=send_approval_email&token=${token}&admin_pw=${encodeURIComponent(adminPw)}&id=${encodeURIComponent(editingItem.id)}&status_url=${encodeURIComponent(statusUrl)}`
+      );
+
+      if (!mailRes.success) {
+        setItems((prev) =>
+          prev.map((it) => (it.id === editingItem.id ? approvedPayload : it))
+        );
+        setEditingItem(approvedPayload);
+        alert(`현황판 공개는 승인되었으나 메일 발송 중 오류가 발생했습니다: ${mailRes.error || ''}`);
+        return;
+      }
+
+      const sentTime = mailRes.sentAt || '발송완료';
+      const finalItem: AdminRequestItem = {
+        ...approvedPayload,
+        approval_mail_sent_at: sentTime,
+      };
+      setItems((prev) =>
+        prev.map((it) => (it.id === editingItem.id ? finalItem : it))
+      );
+      setEditingItem(finalItem);
+      alert(
+        mailRes.threaded
+          ? '현황판 공개 승인 및 기존 접수확인 메일 답장으로 안내메일 발송이 완료되었습니다.'
+          : '현황판 공개 승인 및 신청자 안내메일 발송이 완료되었습니다.'
+      );
+    } catch {
+      alert('네트워크 오류가 발생했습니다.');
+    } finally {
+      setIsSaving(false);
+      setSendingApprovalMailId(null);
     }
   };
 
@@ -707,7 +786,13 @@ export default function AdminPage() {
                             <CheckCircle2 className="w-3 h-3" /> 마스터파일 입력완료 ({item.master_pushed_at})
                           </span>
                         )}
-                      </div>
+                    
+                        {item.approval_mail_sent_at && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold bg-sky-50 text-sky-800 border border-sky-200">
+                            <Mail className="w-3 h-3" /> 안내메일 발송완료 ({item.approval_mail_sent_at})
+                          </span>
+                        )}
+                      </div>  
 
                       <div className="text-base font-bold text-slate-900">
                         [{item.product_name}] {item.customer_name || '(고객명 미기재)'}{' '}
@@ -837,35 +922,63 @@ export default function AdminPage() {
               )}
 
             <div className="space-y-6">
-              {/* 1. 현황판 공개 승인 스위치 */}
+              {/* 1. 현황판 공개 승인 스위치 및 신청자 안내메일 발송 */}
               <div
-                className={`p-4 rounded-xl border-2 flex items-center justify-between gap-4 ${
+                className={`p-4 rounded-xl border-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
                   editingItem.is_public
                     ? 'bg-emerald-50/70 border-emerald-500'
                     : 'bg-slate-50 border-slate-300'
                 }`}
               >
                 <div>
-                  <div className="font-bold text-sm text-slate-900">
-                    현황판 공개 승인 여부
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-sm text-slate-900">
+                      현황판 공개 승인 여부
+                    </span>
+                    {editingItem.approval_mail_sent_at && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-sky-100 text-sky-800">
+                        <Mail className="w-3 h-3" /> 안내메일 발송됨 ({editingItem.approval_mail_sent_at})
+                      </span>
+                    )}
                   </div>
                   <p className="text-xs text-slate-600 mt-0.5">
-                    켜짐(ON) 상태로 저장해야만 현황판에 노출되며, Sales Posting 자동 입력 버튼이 활성화됩니다.
+                    켜짐(ON) 상태로 저장하면 현황판에 게시되며, 우측 메일 발송 버튼을 누르면 신청자({editingItem.requester_email || '이메일 없음'})에게 접수확인 메일의 답장으로 현황판 링크가 발송됩니다.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setEditingItem({ ...editingItem, is_public: !editingItem.is_public })
-                  }
-                  className={`px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    editingItem.is_public
-                      ? 'bg-emerald-600 text-white'
-                      : 'bg-slate-300 text-slate-800'
-                  }`}
-                >
-                  {editingItem.is_public ? 'ON (공개 승인됨)' : 'OFF (비공개)'}
-                </button>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditingItem({ ...editingItem, is_public: !editingItem.is_public })
+                    }
+                    className={`px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                      editingItem.is_public
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-slate-300 text-slate-800'
+                    }`}
+                  >
+                    {editingItem.is_public ? 'ON (공개 승인됨)' : 'OFF (비공개)'}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={
+                      !editingItem.requester_email ||
+                      isSaving ||
+                      sendingApprovalMailId === editingItem.id
+                    }
+                    onClick={handleApproveAndSendEmail}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 disabled:text-slate-500 text-white shadow-xs transition cursor-pointer"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    {sendingApprovalMailId === editingItem.id
+                      ? '메일 발송 중...'
+                      : editingItem.approval_mail_sent_at
+                        ? '승인 저장 + 안내메일 재발송'
+                        : '승인 저장 + 안내메일 발송'}
+                  </button>
+                </div>
               </div>
 
               {/* 1-2. [1번 신규 신청 전용] 외부 시트 2종 자동 입력 패널 */}
