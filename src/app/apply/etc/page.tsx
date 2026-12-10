@@ -295,10 +295,10 @@ export default function EtcReapplyPage() {
       setUploadProgressText('신청서를 접수하고 있습니다...');
 
       const payload = {
-        request_category: '기타 재신청/이슈 요청',
+        request_category: sourceItem ? '기존 건 재신청' : '기타 이슈/예외 요청',
         division: sourceItem?.division || '',
         request_date: todayDate,
-        billing_type: '기타요청',
+        billing_type: sourceItem ? '재신청' : '기타문의',
         product_name: productName.trim() || '기타',
         product_code: sourceItem?.product_code || '',
         distributor_code: sourceItem?.distributor_code || '',
@@ -312,7 +312,7 @@ export default function EtcReapplyPage() {
         original_item: sourceItem || null,
         fileMeta,
         comment: freeContent.trim(),
-        source_type: 'etc_reapply',
+        source_type: sourceItem ? 'reapply' : 'etc_reapply',
         requester_email: emailCheck.trimmedEmail,
         expected_date: expectedDate,
         is_urgent: isUrgent,

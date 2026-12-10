@@ -91,7 +91,10 @@ function getSourceTypeBadge(sourceType?: string) {
     return { label: 'Cache 파일 요청', color: 'bg-amber-50 text-amber-800 border-amber-200' };
   }
   if (sourceType === 'etc_reapply') {
-    return { label: '기타 재신청', color: 'bg-rose-50 text-rose-700 border-rose-200' };
+    return { label: '기타 문의', color: 'bg-rose-50 text-rose-700 border-rose-200' };
+  }
+  if (sourceType === 'reapply') {
+    return { label: '재신청', color: 'bg-purple-50 text-purple-700 border-purple-200' };
   }
   return { label: '신규 라이센스', color: 'bg-blue-50 text-blue-700 border-blue-200' };
 }
@@ -398,13 +401,15 @@ export default function PublicStatusBoardPage() {
         ) : (
           <div className="space-y-2.5">
             {filteredItems.map((item) => {
-              const isEtcReapply = item.source_type === 'etc_reapply';
+              const isEtcReapply =
+                item.source_type === 'etc_reapply' || item.source_type === 'reapply';
+              const normalizedScheduleType = isEtcReapply ? 'etc_reapply' : item.source_type;
               const typeBadge = getSourceTypeBadge(item.source_type);
               const formattedRequestDate = formatDisplayDate(item.request_date);
               const explicitExpectedDate = formatDisplayDate(item.expected_date);
 
               const autoCalc = calculateExpectedReceiptInfo({
-                sourceType: item.source_type,
+                sourceType: normalizedScheduleType,
                 productName: item.product_name,
                 smpRequired: item.smp_required,
                 baseDate: formattedRequestDate || undefined,
@@ -415,7 +420,7 @@ export default function PublicStatusBoardPage() {
                 : explicitExpectedDate || autoCalc.expectedDate;
 
               const stages = getProcessStages(
-                item.source_type,
+                normalizedScheduleType,
                 item.product_name,
                 item.smp_required
               );
