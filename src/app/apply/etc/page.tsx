@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef } from 'react';
 import {
-  ReapplyNoticeBanner,
   BackToHomeLink,
   FormFooterContact,
   SubmitSuccessView,
@@ -16,7 +15,7 @@ import {
 import { fetchJsonp } from '@/lib/jsonp';
 import type { ReapplySourceItem } from '@/components/ReapplyModal';
 import { calculateExpectedReceiptInfo } from '@/lib/schedule';
-import { FileQuestion, AlertCircle, Building2, ImagePlus, X } from 'lucide-react';
+import { FileQuestion, RotateCcw, AlertCircle, Building2, ImagePlus, X } from 'lucide-react';
 
 interface AttachedScreenshot {
   id: string;
@@ -105,7 +104,6 @@ async function prepareImageBase64(file: File): Promise<{ base64: string; mimeTyp
 
 export default function EtcReapplyPage() {
   const [sourceItem, setSourceItem] = useState<ReapplySourceItem | null>(null);
-  const [reapplyBanner, setReapplyBanner] = useState('');
 
   // 자유 기재 필드 (직접 접근 시에도 입력 가능하도록 기본값 지원)
   const [customerName, setCustomerName] = useState('');
@@ -144,9 +142,6 @@ export default function EtcReapplyPage() {
     setSourceItem(saved);
     setCustomerName(saved.customer_name || '');
     setProductName(saved.product_name || '');
-    setReapplyBanner(
-      `기존 처리완료 건 [${saved.product_name || '-'}] ${saved.customer_name || ''} 정보를 불러왔습니다. 발생한 이슈나 요청 사항을 자유롭게 적어주세요.`
-    );
   }, []);
 
   // 언마운트 시 미리보기 ObjectURL 해제
@@ -346,7 +341,7 @@ export default function EtcReapplyPage() {
   if (isSubmitted) {
     return (
       <SubmitSuccessView
-        title="기타 라이센스 요청이 접수되었습니다"
+        title={sourceItem ? '기존 건 재신청이 접수되었습니다' : '기타 라이센스 요청이 접수되었습니다'}
         description={
           <>
             입력하신 내용이 관리자 시트에 기록되었으며 담당자에게 알림 메일이 발송되었습니다. 검토 후{' '}
@@ -363,17 +358,30 @@ export default function EtcReapplyPage() {
         <BackToHomeLink />
 
         <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-6 sm:p-8">
-          <div className="flex items-center gap-2.5 mb-1">
-            <FileQuestion className="w-6 h-6 text-purple-600" />
+          <div className="flex items-center gap-2.5 mb-2">
+            {sourceItem ? (
+              <RotateCcw className="w-6 h-6 text-purple-600" />
+            ) : (
+              <FileQuestion className="w-6 h-6 text-purple-600" />
+            )}
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900">
-              5. 기타 (이슈·예외 건 자유 신청)
+              {sourceItem ? '기존 건 재신청' : '5. 기타 (이슈·예외 건 자유 신청)'}
             </h1>
           </div>
-          <p className="text-sm text-slate-600 mb-6">
-            1~4번 양식에 해당하지 않는 이슈 발생 시 요청 내용을 자유롭게 작성하고 라이센스를 수령할 이메일 주소를 입력해주세요.
-          </p>
 
-          <ReapplyNoticeBanner message={reapplyBanner} />
+          {sourceItem ? (
+            <p className="text-sm sm:text-base text-slate-700 font-medium mb-6 leading-relaxed">
+              기존 처리완료 건{' '}
+              <strong className="text-purple-700 font-bold">
+                [{sourceItem.product_name || '-'}] {sourceItem.customer_name || ''}
+              </strong>{' '}
+              정보를 불러왔습니다. 발생한 이슈나 요청 사항을 자유롭게 적어주세요.
+            </p>
+          ) : (
+            <p className="text-sm text-slate-600 mb-6">
+              1~4번 양식에 해당하지 않는 이슈 발생 시 요청 내용을 자유롭게 작성하고 라이센스를 수령할 이메일 주소를 입력해주세요.
+            </p>
+          )}
 
           <div className="space-y-6">
             {/* 기존 처리완료 건 요약 카드 (재신청으로 진입한 경우 자동 표시) */}
@@ -571,7 +579,11 @@ export default function EtcReapplyPage() {
               onDesiredDateChange={setDesiredDate}
               isSubmitting={isSubmitting}
               submitButtonText={
-                isSubmitting && uploadProgressText ? uploadProgressText : '기타 요청 제출하기'
+                isSubmitting && uploadProgressText
+                  ? uploadProgressText
+                  : sourceItem
+                    ? '재신청 요청 제출하기'
+                    : '기타 요청 제출하기'
               }
               onSubmit={handleSubmit}
             />
