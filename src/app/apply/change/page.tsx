@@ -27,6 +27,7 @@ import {
   Search,
   FileEdit,
   ShieldAlert,
+  X,
 } from 'lucide-react';
 
 interface SheetRow {
@@ -73,6 +74,7 @@ export default function ChangeLicensePage() {
   const [sheetRows, setSheetRows] = useState<SheetRow[]>([]);
   const [isSheetReady, setIsSheetReady] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [isCustomerAutoFilled, setIsCustomerAutoFilled] = useState(false);
 
   const [selectedFields, setSelectedFields] = useState<Record<string, boolean>>({});
   const [oldValues, setOldValues] = useState<Record<string, string>>({});
@@ -123,8 +125,8 @@ export default function ChangeLicensePage() {
     setCustomerCode(saved.customer_code || '');
     setDistributorName(saved.distributor_name || '');
     setDistributorCode(saved.distributor_code || '');
-
     if (saved.customer_name) {
+      setIsCustomerAutoFilled(true);
       setSelectedFields({ customerNameKo: true });
       setOldValues({ customerNameKo: saved.customer_name });
     }
@@ -146,6 +148,18 @@ export default function ChangeLicensePage() {
       )
       .slice(0, 8);
   }, [customerSearch, sheetRows]);
+
+  const clearCustomerAutoFill = (clearSearchInput = false) => {
+    setIsCustomerAutoFilled(false);
+    setCustomerName('');
+    setCustomerCode('');
+    setDistributorName('');
+    setDistributorCode('');
+    if (clearSearchInput) {
+      setCustomerSearch('');
+      setShowSuggestions(false);
+    }
+  };
 
   const handleProductChange = (nextProduct: ProductType) => {
     setProduct(nextProduct);
@@ -309,6 +323,7 @@ export default function ChangeLicensePage() {
         secondaryActionLabel="추가 변경 요청하기"
         onSecondaryAction={() => {
           setProduct('');
+          clearCustomerAutoFill(true);
           setSelectedFields({});
           setOldValues({});
           setNewValues({});
@@ -394,7 +409,11 @@ export default function ChangeLicensePage() {
                       value={customerSearch}
                       onFocus={() => setShowSuggestions(true)}
                       onChange={(e) => {
-                        setCustomerSearch(e.target.value);
+                        const nextVal = e.target.value;
+                        if (isCustomerAutoFilled) {
+                          clearCustomerAutoFill(false);
+                        }
+                        setCustomerSearch(nextVal);
                         setShowSuggestions(true);
                       }}
                       placeholder={
@@ -402,8 +421,18 @@ export default function ChangeLicensePage() {
                           ? '병원명 또는 고객코드 검색 (선택 시 자동 입력)'
                           : '데이터를 불러오는 중입니다. 잠시만 기다려주세요...'
                       }
-                      className="w-full pl-10 pr-4 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className="w-full pl-10 pr-9 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
                     />
+                    {customerSearch && (
+                      <button
+                        type="button"
+                        title="검색 및 자동입력 초기화"
+                        onClick={() => clearCustomerAutoFill(true)}
+                        className="absolute right-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    )}
                   </div>
                   {showSuggestions && filteredSuggestions.length > 0 && (
                     <ul className="absolute z-10 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-56 overflow-y-auto">
@@ -417,6 +446,7 @@ export default function ChangeLicensePage() {
                               setDistributorName(row.distributorName);
                               setDistributorCode(row.distributorCode);
                               setCustomerSearch(row.customerName);
+                              setIsCustomerAutoFilled(true);
                               setShowSuggestions(false);
                             }}
                             className="w-full text-left px-4 py-2.5 hover:bg-blue-50 text-sm border-b last:border-b-0 border-slate-100"

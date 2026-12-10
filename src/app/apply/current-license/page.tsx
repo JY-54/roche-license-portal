@@ -24,6 +24,7 @@ import {
   FileKey2,
   ArrowUpRight,
   Info,
+  X,
 } from 'lucide-react';
 
 type TargetProduct = 'nLO' | 'nPLH';
@@ -137,15 +138,23 @@ export default function CurrentLicenseRequestPage() {
       .slice(0, 12);
   }, [product, searchQuery, sheetRows]);
 
-  const handleProductSelect = (nextProduct: TargetProduct) => {
-    setProduct(nextProduct);
-    setSearchQuery('');
+  const clearSelectedRow = (clearSearchInput = false) => {
     setSelectedRow(null);
+    setPendingReapply(null);
     setStep('search');
     setComment('');
     setIsUrgent(false);
     setDesiredDate('');
     setEmailError('');
+    if (clearSearchInput) {
+      setSearchQuery('');
+      setShowSuggestions(false);
+    }
+  };
+
+  const handleProductSelect = (nextProduct: TargetProduct) => {
+    setProduct(nextProduct);
+    clearSelectedRow(true);
   };
 
   const handleSelectRow = (row: IrisSheetRow) => {
@@ -153,6 +162,10 @@ export default function CurrentLicenseRequestPage() {
     setSearchQuery(`${row.endCustomer} | ${row.coreSn} | ${row.cacheLicenseId}`);
     setShowSuggestions(false);
     setStep('search');
+    setComment('');
+    setIsUrgent(false);
+    setDesiredDate('');
+    setEmailError('');
   };
 
   const handleGoToIrisUpgrade = () => {
@@ -232,13 +245,8 @@ export default function CurrentLicenseRequestPage() {
         secondaryActionLabel="다른 라이센스 조회하기"
         onSecondaryAction={() => {
           setProduct('');
-          setSearchQuery('');
-          setSelectedRow(null);
-          setComment('');
-          setIsUrgent(false);
-          setDesiredDate('');
+          clearSelectedRow(true);
           setReapplyBanner('');
-          setStep('search');
         }}
       />
     );
@@ -309,7 +317,11 @@ export default function CurrentLicenseRequestPage() {
                     value={searchQuery}
                     onFocus={() => setShowSuggestions(true)}
                     onChange={(e) => {
-                      setSearchQuery(e.target.value);
+                      const nextVal = e.target.value;
+                      if (selectedRow || pendingReapply || step !== 'search') {
+                        clearSelectedRow(false);
+                      }
+                      setSearchQuery(nextVal);
                       setShowSuggestions(true);
                     }}
                     placeholder={
@@ -317,8 +329,18 @@ export default function CurrentLicenseRequestPage() {
                         ? '고객명, Core SN 또는 Cache License ID 입력...'
                         : '데이터를 불러오는 중입니다. 잠시만 기다려주세요...'
                     }
-                    className="w-full pl-10 pr-4 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full pl-10 pr-9 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      title="검색 및 선택 초기화"
+                      onClick={() => clearSelectedRow(true)}
+                      className="absolute right-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  )}
 
                   {showSuggestions && filteredSuggestions.length > 0 && (
                     <ul className="absolute z-20 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-64 overflow-y-auto">

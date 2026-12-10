@@ -8,7 +8,7 @@ import {
 } from '@/lib/constants';
 import { fetchMondayItems, type MondayItemParsed } from '@/lib/monday';
 import { fetchCustomerSheetData, type SheetRowParsed } from '@/lib/google-sheets';
-import { Search, ArrowLeft } from 'lucide-react';
+import { Search, ArrowLeft, X } from 'lucide-react';
 import { calculateExpectedReceiptInfo } from '@/lib/schedule';
 import {
   DataReadyBadge,
@@ -58,10 +58,8 @@ function matchesSelectedProduct(systemValue: string, selectedProduct: ProductTyp
   const raw = String(systemValue || '').trim().toLowerCase();
   if (!raw) return false;
 
-  // 풀네임 포함 여부 (예: "navify pathology lab hub - smp")
   if (raw.includes(matcher.full)) return true;
 
-  // 줄임말 매칭 (예: "nA", "nA - SMP", "nA_test" 등 - "navify analytics"처럼 단어 중간에 'na'가 끼어 오탐되는 것 방지)
   const shortRegex = new RegExp(`(^|[^a-z0-9])${matcher.short}([^a-z0-9]|$)`, 'i');
   return shortRegex.test(raw);
 }
@@ -106,8 +104,11 @@ export default function NewLicenseApplyPage() {
 
   const [sheetUnifiedSearch, setSheetUnifiedSearch] = useState('');
   const [showSheetSuggestions, setShowSheetSuggestions] = useState(false);
+  const [isSheetAutoFilled, setIsSheetAutoFilled] = useState(false);
+
   const [mondayCustSearch, setMondayCustSearch] = useState('');
   const [mondayDistSearch, setMondayDistSearch] = useState('');
+  const [selectedMondayItemId, setSelectedMondayItemId] = useState<string | null>(null);
 
   const [isSummaryStep, setIsSummaryStep] = useState(false);
   const [requesterEmail, setRequesterEmail] = useState('');
@@ -205,6 +206,7 @@ export default function NewLicenseApplyPage() {
       setSheetUnifiedSearch(
         [saved.customer_name, saved.distributor_name].filter(Boolean).join(' | ')
       );
+      setIsSheetAutoFilled(true);
     }
 
     setReapplyBanner(
@@ -293,17 +295,42 @@ export default function NewLicenseApplyPage() {
     setEnglishCustomerName(val.replace(/[^a-zA-Z0-9\s]/g, ''));
   };
 
+  // 먼데이 자동완성 선택 해제 시 자동 채워진 모든 항목 초기화
+  const clearMondayAutoFill = (clearSearchBoxes = false) => {
+    setSelectedMondayItemId(null);
+    setCustomerName('');
+    setCustomerCode('');
+    setDistributorName('');
+    setDistributorCode('');
+    setMonthlyFee(billingType === '데모' ? '0' : '');
+    setSize('');
+    setIsCustomSize(false);
+    setEnglishCustomerName('');
+    if (product && !(product === 'nDP' && hasAnyNdpSubSelection)) {
+      setProductCode(PRODUCT_RULES[product].defaultCode);
+    }
+    if (clearSearchBoxes) {
+      setMondayCustSearch('');
+      setMondayDistSearch('');
+    }
+  };
+
   const selectMondayItem = (item: MondayItemParsed) => {
+    setSelectedMondayItemId(item.id);
     setCustomerName(item.customerNameKo);
     setMondayCustSearch(item.customerNameKo);
     setDistributorName(item.distributorName);
     setMondayDistSearch(item.distributorName);
     setDistributorCode(item.distributorCode);
     setCustomerCode(item.customerCode);
-    if (item.productCode && !(product === 'nDP' && hasAnyNdpSubSelection)) {
-      setProductCode(item.productCode);
+
+    if (!(product === 'nDP' && hasAnyNdpSubSelection)) {
+      setProductCode(
+        item.productCode || (product ? PRODUCT_RULES[product].defaultCode : '')
+      );
     }
-    if (item.subscriptionFee) setMonthlyFee(item.subscriptionFee);
+
+    setMonthlyFee(item.subscriptionFee || (billingType === '데모' ? '0' : ''));
 
     setSize('');
     setIsCustomSize(false);
@@ -318,6 +345,21 @@ export default function NewLicenseApplyPage() {
       setEnglishCustomerName(
         item.customerNameEn ? item.customerNameEn.replace(/[^a-zA-Z0-9\s]/g, '') : ''
       );
+    } else {
+      setEnglishCustomerName('');
+    }
+  };
+
+  // 시트 통합검색 선택 해제 시 자동 채워진 모든 항목 초기화
+  const clearSheetAutoFill = (clearSearchInput = false) => {
+    setIsSheetAutoFilled(false);
+    setCustomerName('');
+    setCustomerCode('');
+    setDistributorName('');
+    setDistributorCode('');
+    if (clearSearchInput) {
+      setSheetUnifiedSearch('');
+      setShowSheetSuggestions(false);
     }
   };
 
@@ -327,6 +369,7 @@ export default function NewLicenseApplyPage() {
     setDistributorName(row.distributorName);
     setDistributorCode(row.distributorCode);
     setSheetUnifiedSearch(`${row.customerName} | ${row.distributorName}`);
+    setIsSheetAutoFilled(true);
     setShowSheetSuggestions(false);
   };
 
@@ -620,7 +663,6 @@ export default function NewLicenseApplyPage() {
                 );
               })}
 
-              {/* 5번째 선택지: 제품명 직접입력 */}
               <button
                 type="button"
                 onClick={() => {
@@ -678,7 +720,7 @@ export default function NewLicenseApplyPage() {
           </section>
         )}
 
-{product === 'nQP' && (
+        {product === 'nQP' && (
           <section className="mb-6 p-4 bg-blue-50/60 rounded-xl border border-blue-100">
             <label className="block text-sm font-semibold text-slate-800 mb-1">
               Lab ID <span className="text-red-500">*</span>
@@ -779,6 +821,8 @@ export default function NewLicenseApplyPage() {
                   type="button"
                   onClick={() => {
                     setHasMondayInfo(ans);
+                    setSelectedMondayItemId(null);
+                    setIsSheetAutoFilled(false);
                     setDistributorCode('');
                     setDistributorName('');
                     setCustomerCode('');
@@ -788,6 +832,7 @@ export default function NewLicenseApplyPage() {
                     setMondayDistSearch('');
                     setSize('');
                     setIsCustomSize(false);
+                    setEnglishCustomerName('');
                   }}
                   className={`py-2.5 rounded-lg text-sm font-semibold border transition cursor-pointer ${
                     hasMondayInfo === ans
@@ -832,11 +877,28 @@ export default function NewLicenseApplyPage() {
                       : '데이터를 불러오는 중입니다. 잠시만 기다려주세요...'
                   }
                   value={mondayCustSearch}
-                  onChange={(e) => setMondayCustSearch(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 border border-slate-300 rounded-lg text-sm"
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    if (selectedMondayItemId) {
+                      clearMondayAutoFill(false);
+                      setMondayDistSearch('');
+                    }
+                    setMondayCustSearch(nextVal);
+                  }}
+                  className="w-full pl-9 pr-9 py-2 border border-slate-300 rounded-lg text-sm"
                 />
+                {mondayCustSearch && (
+                  <button
+                    type="button"
+                    title="검색 및 자동입력 초기화"
+                    onClick={() => clearMondayAutoFill(true)}
+                    className="absolute right-2.5 top-2.5 p-0.5 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
-              {mondayCustSearch && mondayCustSearch !== customerName && (() => {
+              {mondayCustSearch && !selectedMondayItemId && (() => {
                 const q = mondayCustSearch.trim().toLowerCase();
                 const matched = productFilteredMondayItems.filter(
                   (i) =>
@@ -869,14 +931,33 @@ export default function NewLicenseApplyPage() {
               <label className="block text-sm font-semibold text-slate-800 mb-1">
                 대리점명 검색 <span className="text-red-500">*</span>
               </label>
-              <input
-                type="text"
-                placeholder={`${product || '선택 제품'} 대리점명을 입력하세요`}
-                value={mondayDistSearch}
-                onChange={(e) => setMondayDistSearch(e.target.value)}
-                className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm"
-              />
-              {mondayDistSearch && mondayDistSearch !== distributorName && (() => {
+              <div className="relative">
+                <input
+                  type="text"
+                  placeholder={`${product || '선택 제품'} 대리점명을 입력하세요`}
+                  value={mondayDistSearch}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    if (selectedMondayItemId) {
+                      clearMondayAutoFill(false);
+                      setMondayCustSearch('');
+                    }
+                    setMondayDistSearch(nextVal);
+                  }}
+                  className="w-full px-3.5 pr-9 py-2 border border-slate-300 rounded-lg text-sm"
+                />
+                {mondayDistSearch && (
+                  <button
+                    type="button"
+                    title="검색 및 자동입력 초기화"
+                    onClick={() => clearMondayAutoFill(true)}
+                    className="absolute right-2.5 top-2.5 p-0.5 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+              {mondayDistSearch && !selectedMondayItemId && (() => {
                 const q = mondayDistSearch.trim().toLowerCase();
                 const matched = productFilteredMondayItems.filter((i) =>
                   (i.distributorName || '').toLowerCase().includes(q)
@@ -1007,11 +1088,25 @@ export default function NewLicenseApplyPage() {
                   value={sheetUnifiedSearch}
                   onFocus={() => setShowSheetSuggestions(true)}
                   onChange={(e) => {
-                    setSheetUnifiedSearch(e.target.value);
+                    const nextVal = e.target.value;
+                    if (isSheetAutoFilled) {
+                      clearSheetAutoFill(false);
+                    }
+                    setSheetUnifiedSearch(nextVal);
                     setShowSheetSuggestions(true);
                   }}
-                  className="w-full pl-10 pr-4 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full pl-10 pr-9 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
+                {sheetUnifiedSearch && (
+                  <button
+                    type="button"
+                    title="검색 및 자동입력 초기화"
+                    onClick={() => clearSheetAutoFill(true)}
+                    className="absolute right-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
               </div>
 
               {showSheetSuggestions && filteredSheetRows.length > 0 && (

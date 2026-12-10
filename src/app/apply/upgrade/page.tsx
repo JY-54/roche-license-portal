@@ -26,6 +26,7 @@ import {
   RefreshCw,
   Plus,
   Trash2,
+  X,
 } from 'lucide-react';
 
 interface IrisSheetRow {
@@ -45,6 +46,7 @@ interface UpgradeFormItem {
   searchQuery: string;
   showSuggestions: boolean;
   selectedRow: IrisSheetRow | null;
+  isAutoFilled: boolean;
   allowSeparateApply: boolean;
   customerName: string;
   coreSn: string;
@@ -77,6 +79,7 @@ function createEmptyItem(): UpgradeFormItem {
     searchQuery: '',
     showSuggestions: false,
     selectedRow: null,
+    isAutoFilled: false,
     allowSeparateApply: false,
     customerName: '',
     coreSn: '',
@@ -132,6 +135,7 @@ export default function IrisUpgradePage() {
           ...createEmptyItem(),
           product: prod,
           searchQuery: saved.customer_name || '',
+          isAutoFilled: Boolean(saved.customer_name || saved.customer_code),
           customerName: saved.customer_name || '',
           coreSn: saved.customer_code || '',
           serverCores: prod === 'nLO' ? trimmedCores : '',
@@ -161,6 +165,7 @@ export default function IrisUpgradePage() {
           ...createEmptyItem(),
           product: qProd,
           searchQuery: qCustomer,
+          isAutoFilled: Boolean(qCustomer || qCoreSn || qCacheId),
           customerName: qCustomer,
           coreSn: qCoreSn,
           cacheLicenseId: qCacheId,
@@ -188,6 +193,7 @@ export default function IrisUpgradePage() {
         return {
           ...it,
           selectedRow: found,
+          isAutoFilled: true,
           allowSeparateApply: false,
           customerName: found.endCustomer || it.customerName,
           coreSn: found.coreSn || it.coreSn,
@@ -208,6 +214,21 @@ export default function IrisUpgradePage() {
     );
   };
 
+  const clearItemAutoFill = (uid: string, clearSearchInput = false) => {
+    updateItem(uid, {
+      selectedRow: null,
+      isAutoFilled: false,
+      allowSeparateApply: false,
+      customerName: '',
+      coreSn: '',
+      cacheLicenseId: '',
+      serverCores: '',
+      isCustomCores: false,
+      ...(clearSearchInput ? { searchQuery: '', showSuggestions: false } : {}),
+    });
+    setFormError('');
+  };
+
   const handleAddItem = () => {
     if (items.length >= MAX_ITEMS) return;
     setItems((prev) => [...prev, createEmptyItem()]);
@@ -224,8 +245,10 @@ export default function IrisUpgradePage() {
     updateItem(uid, {
       product: nextProd,
       selectedRow: null,
+      isAutoFilled: false,
       allowSeparateApply: false,
       searchQuery: '',
+      showSuggestions: false,
       customerName: '',
       coreSn: '',
       cacheLicenseId: '',
@@ -246,6 +269,7 @@ export default function IrisUpgradePage() {
 
     updateItem(uid, {
       selectedRow: row,
+      isAutoFilled: true,
       allowSeparateApply: false,
       customerName: row.endCustomer,
       coreSn: row.coreSn,
@@ -502,21 +526,46 @@ export default function IrisUpgradePage() {
                               type="text"
                               value={item.searchQuery}
                               onFocus={() => updateItem(item.uid, { showSuggestions: true })}
-                              onChange={(e) =>
-                                updateItem(item.uid, {
-                                  searchQuery: e.target.value,
-                                  selectedRow: null,
-                                  allowSeparateApply: false,
-                                  showSuggestions: true,
-                                })
-                              }
+                              onChange={(e) => {
+                                const nextVal = e.target.value;
+                                if (item.selectedRow || item.isAutoFilled) {
+                                  updateItem(item.uid, {
+                                    searchQuery: nextVal,
+                                    selectedRow: null,
+                                    isAutoFilled: false,
+                                    allowSeparateApply: false,
+                                    customerName: '',
+                                    coreSn: '',
+                                    cacheLicenseId: '',
+                                    serverCores: '',
+                                    isCustomCores: false,
+                                    showSuggestions: true,
+                                  });
+                                  setFormError('');
+                                } else {
+                                  updateItem(item.uid, {
+                                    searchQuery: nextVal,
+                                    showSuggestions: true,
+                                  });
+                                }
+                              }}
                               placeholder={
                                 isSheetReady
                                   ? '병원명, Core SN 또는 Cache License ID 검색'
                                   : '시트 데이터를 불러오는 중입니다. 잠시만 기다려주세요...'
                               }
-                              className="w-full pl-10 pr-4 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+                              className="w-full pl-10 pr-9 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
                             />
+                            {item.searchQuery && (
+                              <button
+                                type="button"
+                                title="검색 및 자동입력 초기화"
+                                onClick={() => clearItemAutoFill(item.uid, true)}
+                                className="absolute right-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
 
                           {item.showSuggestions && filteredRows.length > 0 && (
