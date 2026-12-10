@@ -1,5 +1,6 @@
 'use client';
 
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { ADMIN_CHAT_URL } from '@/lib/constants';
 import ExpectedReceiptBox from '@/components/ExpectedReceiptBox';
@@ -10,6 +11,8 @@ import {
   MessageCircle,
   ArrowLeft,
   Send,
+  Search,
+  X,
 } from 'lucide-react';
 
 /** 1. 구글 시트 / 먼데이 데이터 로딩 상태 배지 */
@@ -273,7 +276,7 @@ export function FinalSubmitSection({
         )}
       </div>
 
-      {sourceType !== 'etc_reapply' && (
+      {sourceType !== 'etc_reapply' && sourceType !== 'reapply' && (
         <ExpectedReceiptBox
           sourceType={sourceType}
           productName={productName}
@@ -314,6 +317,287 @@ export function FinalSubmitSection({
           {isSubmitting ? submittingText : submitButtonText}
         </button>
       )}
+    </div>
+  );
+}
+
+/** 8. 통합검색 자동완성 + 선택 해제/지우기 시 자동 초기화 컴포넌트 */
+export function AutocompleteSearchInput<T>({
+  value,
+  onChangeValue,
+  isSelected,
+  onClearSelection,
+  onClearAll,
+  suggestions,
+  renderSuggestion,
+  onSelectSuggestion,
+  placeholder,
+  emptyMessage,
+  showSearchIcon = true,
+  inputClassName = 'py-2.5 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500',
+  dropdownPosition = 'absolute',
+  dropdownZIndex = 'z-10',
+  dropdownMaxHeight = 'max-h-56',
+  open,
+  onOpenChange,
+}: {
+  value: string;
+  onChangeValue: (nextVal: string) => void;
+  isSelected: boolean;
+  onClearSelection: () => void;
+  onClearAll: () => void;
+  suggestions: T[];
+  renderSuggestion: (item: T, index: number) => React.ReactNode;
+  onSelectSuggestion: (item: T) => void;
+  placeholder: string;
+  emptyMessage?: string;
+  showSearchIcon?: boolean;
+  inputClassName?: string;
+  dropdownPosition?: 'absolute' | 'static';
+  dropdownZIndex?: string;
+  dropdownMaxHeight?: string;
+  open?: boolean;
+  onOpenChange?: (nextOpen: boolean) => void;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [internalOpen, setInternalOpen] = useState(false);
+
+  const isOpen = open !== undefined ? open : internalOpen;
+  const setIsOpen = (next: boolean) => {
+    if (onOpenChange) onOpenChange(next);
+    else setInternalOpen(next);
+  };
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  });
+
+  const shouldRenderDropdown = emptyMessage
+    ? isOpen && value.trim().length > 0 && !isSelected
+    : isOpen && suggestions.length > 0;
+
+  return (
+    <div ref={containerRef} className="relative">
+      <div className="relative">
+        {showSearchIcon && (
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+        )}
+        <input
+          type="text"
+          value={value}
+          onFocus={() => setIsOpen(true)}
+          onChange={(e) => {
+            const nextVal = e.target.value;
+            if (isSelected) {
+              onClearSelection();
+            }
+            onChangeValue(nextVal);
+            setIsOpen(true);
+          }}
+          placeholder={placeholder}
+          className={`w-full ${showSearchIcon ? 'pl-10' : 'px-3.5'} pr-9 bg-white border border-slate-300 text-sm ${inputClassName}`}
+        />
+        {value && (
+          <button
+            type="button"
+            title="검색 및 자동입력 초기화"
+            onClick={() => {
+              onClearAll();
+              setIsOpen(false);
+            }}
+            className="absolute right-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      {shouldRenderDropdown && (
+        <ul
+          className={`${
+            dropdownPosition === 'absolute' ? `absolute ${dropdownZIndex} w-full` : ''
+          } mt-1 bg-white border border-slate-200 rounded-xl shadow-lg ${dropdownMaxHeight} overflow-y-auto divide-y divide-slate-100`}
+        >
+          {suggestions.length === 0 && emptyMessage ? (
+            <li className="px-4 py-2.5 text-xs text-slate-500">{emptyMessage}</li>
+          ) : (
+            suggestions.map((item, idx) => (
+              <li
+                key={idx}
+                onClick={() => {
+                  onSelectSuggestion(item);
+                  setIsOpen(false);
+                }}
+                className="cursor-pointer"
+              >
+                {renderSuggestion(item, idx)}
+              </li>
+            ))
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/** 9. 제품 선택 버튼 그리드 공통 컴포넌트 */
+export function ProductButtonGrid<T extends string>({
+  products,
+  selectedProduct,
+  onSelect,
+  renderLabel,
+  gridClassName = 'grid-cols-4 sm:grid-cols-7 gap-2',
+  buttonClassName = 'py-2.5 rounded-lg text-sm font-semibold',
+}: {
+  products: readonly T[];
+  selectedProduct: T | '';
+  onSelect: (product: T) => void;
+  renderLabel?: (product: T) => React.ReactNode;
+  gridClassName?: string;
+  buttonClassName?: string;
+}) {
+  return (
+    <div className={`grid ${gridClassName}`}>
+      {products.map((p) => (
+        <button
+          key={p}
+          type="button"
+          onClick={() => onSelect(p)}
+          className={`${buttonClassName} border transition cursor-pointer ${
+            selectedProduct === p
+              ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+              : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+          }`}
+        >
+          {renderLabel ? renderLabel(p) : p}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** 10. 고객명 / 고객번호 / 대리점명 / 대리점번호 2x2 입력 그리드 공통 컴포넌트 */
+export function CustomerBasicFieldsGrid({
+  customerName,
+  onCustomerNameChange,
+  customerCode,
+  onCustomerCodeChange,
+  distributorName,
+  onDistributorNameChange,
+  distributorCode,
+  onDistributorCodeChange,
+  withCardWrapper = false,
+  inputRoundedClass = 'rounded-lg',
+  labels = {
+    customerName: '고객명',
+    customerCode: '고객번호',
+    distributorName: '대리점명',
+    distributorCode: '대리점번호',
+  },
+  placeholders = {
+    customerName: '통합 검색 선택 시 자동완성',
+    customerCode: '통합 검색 선택 시 자동완성',
+    distributorName: '통합 검색 선택 시 자동완성',
+    distributorCode: '통합 검색 선택 시 자동완성',
+  },
+  distributorRequired = true,
+}: {
+  customerName: string;
+  onCustomerNameChange: (val: string) => void;
+  customerCode: string;
+  onCustomerCodeChange: (val: string) => void;
+  distributorName: string;
+  onDistributorNameChange: (val: string) => void;
+  distributorCode: string;
+  onDistributorCodeChange: (val: string) => void;
+  withCardWrapper?: boolean;
+  inputRoundedClass?: string;
+  labels?: {
+    customerName: string;
+    customerCode: string;
+    distributorName: string;
+    distributorCode: string;
+  };
+  placeholders?: {
+    customerName: string;
+    customerCode: string;
+    distributorName: string;
+    distributorCode: string;
+  };
+  distributorRequired?: boolean;
+}) {
+  return (
+    <div
+      className={
+        withCardWrapper
+          ? 'grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200'
+          : 'grid grid-cols-1 sm:grid-cols-2 gap-3'
+      }
+    >
+      <div>
+        <label className="block text-xs font-medium text-slate-600 mb-1">
+          {labels.customerName} <span className="text-red-500">*</span>
+        </label>
+        <input
+          type="text"
+          value={customerName}
+          onChange={(e) => onCustomerNameChange(e.target.value)}
+          placeholder={placeholders.customerName}
+          className={`w-full px-3.5 py-2 bg-white border border-slate-300 ${inputRoundedClass} text-sm`}
+        />
+      </div>
+      <div>
+        <label className="block text-xs font-medium text-slate-600 mb-1">
+          {labels.customerCode} <span className="text-red-500">*</span>
+        </label>
+        <input
+          type="text"
+          value={customerCode}
+          onChange={(e) => onCustomerCodeChange(e.target.value)}
+          placeholder={placeholders.customerCode}
+          className={`w-full px-3.5 py-2 bg-white border border-slate-300 ${inputRoundedClass} text-sm`}
+        />
+      </div>
+      <div>
+        <label className="block text-xs font-medium text-slate-600 mb-1">
+          {labels.distributorName}{' '}
+          {distributorRequired ? (
+            <span className="text-red-500">*</span>
+          ) : (
+            <span>(선택)</span>
+          )}
+        </label>
+        <input
+          type="text"
+          value={distributorName}
+          onChange={(e) => onDistributorNameChange(e.target.value)}
+          placeholder={placeholders.distributorName}
+          className={`w-full px-3.5 py-2 bg-white border border-slate-300 ${inputRoundedClass} text-sm`}
+        />
+      </div>
+      <div>
+        <label className="block text-xs font-medium text-slate-600 mb-1">
+          {labels.distributorCode}{' '}
+          {distributorRequired ? (
+            <span className="text-red-500">*</span>
+          ) : (
+            <span>(선택)</span>
+          )}
+        </label>
+        <input
+          type="text"
+          value={distributorCode}
+          onChange={(e) => onDistributorCodeChange(e.target.value)}
+          placeholder={placeholders.distributorCode}
+          className={`w-full px-3.5 py-2 bg-white border border-slate-300 ${inputRoundedClass} text-sm`}
+        />
+      </div>
     </div>
   );
 }

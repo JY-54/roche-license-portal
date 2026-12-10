@@ -2,7 +2,6 @@
 
 import { useState, useEffect } from 'react';
 import { PRODUCT_RULES } from '@/lib/constants';
-import { fetchJsonp } from '@/lib/jsonp';
 import { calculateExpectedReceiptInfo } from '@/lib/schedule';
 import {
   DataReadyBadge,
@@ -12,21 +11,22 @@ import {
   SubmitSuccessView,
   OptionChipSelector,
   FinalSubmitSection,
+  AutocompleteSearchInput,
+  ProductButtonGrid,
 } from '@/components/FormCommon';
 import {
   validateRocheEmail,
   consumeReapplyPrefillData,
   submitToAppsScript,
+  useAppsScriptSheet,
 } from '@/lib/apply-helpers';
 import {
   CheckCircle2,
   AlertCircle,
-  Search,
   ExternalLink,
   RefreshCw,
   Plus,
   Trash2,
-  X,
 } from 'lucide-react';
 
 interface IrisSheetRow {
@@ -44,7 +44,6 @@ interface UpgradeFormItem {
   uid: string;
   product: 'nLO' | 'nPLH' | '';
   searchQuery: string;
-  showSuggestions: boolean;
   selectedRow: IrisSheetRow | null;
   isAutoFilled: boolean;
   allowSeparateApply: boolean;
@@ -60,7 +59,6 @@ const MAX_ITEMS = 10;
 const NLO_CORE_OPTIONS = ['16', '32'];
 const SEPARATE_IRIS_ADMIN_LABEL = '기존 IRIS 라이센스와 별도 건 신청';
 
-/** 구글 드라이브 파일/문서로 연결되는 실제 URL이 있을 때만 링크를 반환 ('발급대기' 등 단순 텍스트 제외) */
 function getIrisDriveUrl(row?: IrisSheetRow | null): string {
   if (!row) return '';
   const candidates = [row.irisUrl, row.irisText].map((v) => (v || '').trim());
@@ -77,7 +75,6 @@ function createEmptyItem(): UpgradeFormItem {
     uid: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     product: '',
     searchQuery: '',
-    showSuggestions: false,
     selectedRow: null,
     isAutoFilled: false,
     allowSeparateApply: false,
@@ -92,8 +89,7 @@ function createEmptyItem(): UpgradeFormItem {
 
 export default function IrisUpgradePage() {
   const [step, setStep] = useState<'form' | 'confirm' | 'submitted'>('form');
-  const [irisRows, setIrisRows] = useState<IrisSheetRow[]>([]);
-  const [isSheetReady, setIsSheetReady] = useState(false);
+  const { rows: irisRows, isReady: isSheetReady } = useAppsScriptSheet<IrisSheetRow>('iris_sheet');
 
   const [items, setItems] = useState<UpgradeFormItem[]>(() => [createEmptyItem()]);
   const [reapplyBanner, setReapplyBanner] = useState('');
@@ -107,19 +103,6 @@ export default function IrisUpgradePage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitProgress, setSubmitProgress] = useState('');
   const [submittedCount, setSubmittedCount] = useState(0);
-
-  useEffect(() => {
-    const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
-    const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
-    if (!url) return;
-    setIsSheetReady(false);
-    fetchJsonp<{ rows?: IrisSheetRow[] }>(`${url}?type=iris_sheet&token=${token}`)
-      .then((res) => {
-        if (res.rows) setIrisRows(res.rows);
-      })
-      .catch(() => {})
-      .finally(() => setIsSheetReady(true));
-  }, []);
 
   useEffect(() => {
     const saved = consumeReapplyPrefillData();
@@ -224,7 +207,7 @@ export default function IrisUpgradePage() {
       cacheLicenseId: '',
       serverCores: '',
       isCustomCores: false,
-      ...(clearSearchInput ? { searchQuery: '', showSuggestions: false } : {}),
+      ...(clearSearchInput ? { searchQuery: '' } : {}),
     });
     setFormError('');
   };
@@ -248,7 +231,6 @@ export default function IrisUpgradePage() {
       isAutoFilled: false,
       allowSeparateApply: false,
       searchQuery: '',
-      showSuggestions: false,
       customerName: '',
       coreSn: '',
       cacheLicenseId: '',
@@ -277,7 +259,6 @@ export default function IrisUpgradePage() {
       serverCores: nextCores,
       isCustomCores: nextIsCustom,
       searchQuery: row.endCustomer,
-      showSuggestions: false,
     });
     setFormError('');
   };
@@ -302,8 +283,7 @@ export default function IrisUpgradePage() {
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
       const num = i + 1;
-      const irisDriveUrl = getIrisDriveUrl(it.selectedRow);
-      const alreadyHasIris = !!irisDriveUrl;
+      const alreadyHasIris = !!getIrisDriveUrl(it.selectedRow);
 
       if (!it.product) {
         return setFormError(`[신청 #${num}] 대상 제품(nLO 또는 nPLH)을 선택해주세요.`);
@@ -491,22 +471,16 @@ export default function IrisUpgradePage() {
                       <label className="block text-sm font-semibold text-slate-800 mb-2">
                         1. 대상 제품 선택 <span className="text-red-500">*</span>
                       </label>
-                      <div className="grid grid-cols-2 gap-3">
-                        {(['nLO', 'nPLH'] as const).map((p) => (
-                          <button
-                            key={p}
-                            type="button"
-                            onClick={() => handleProductSelect(item.uid, p)}
-                            className={`py-3 rounded-xl text-sm font-bold border transition cursor-pointer ${
-                              item.product === p
-                                ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                            }`}
-                          >
-                            {p} ({p === 'nLO' ? 'navify Lab Operations' : 'navify Pathology Lab Hub'})
-                          </button>
-                        ))}
-                      </div>
+                      <ProductButtonGrid
+                        products={['nLO', 'nPLH'] as const}
+                        selectedProduct={item.product}
+                        onSelect={(p) => handleProductSelect(item.uid, p)}
+                        gridClassName="grid-cols-2 gap-3"
+                        buttonClassName="py-3 rounded-xl text-sm font-bold"
+                        renderLabel={(p) =>
+                          `${p} (${p === 'nLO' ? 'navify Lab Operations' : 'navify Pathology Lab Hub'})`
+                        }
+                      />
                     </div>
 
                     {/* 2. 병원 검색 */}
@@ -519,91 +493,50 @@ export default function IrisUpgradePage() {
                           <DataReadyBadge isReady={isSheetReady} />
                         </div>
 
-                        <div className="relative">
-                          <div className="relative">
-                            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                            <input
-                              type="text"
-                              value={item.searchQuery}
-                              onFocus={() => updateItem(item.uid, { showSuggestions: true })}
-                              onChange={(e) => {
-                                const nextVal = e.target.value;
-                                if (item.selectedRow || item.isAutoFilled) {
-                                  updateItem(item.uid, {
-                                    searchQuery: nextVal,
-                                    selectedRow: null,
-                                    isAutoFilled: false,
-                                    allowSeparateApply: false,
-                                    customerName: '',
-                                    coreSn: '',
-                                    cacheLicenseId: '',
-                                    serverCores: '',
-                                    isCustomCores: false,
-                                    showSuggestions: true,
-                                  });
-                                  setFormError('');
-                                } else {
-                                  updateItem(item.uid, {
-                                    searchQuery: nextVal,
-                                    showSuggestions: true,
-                                  });
-                                }
-                              }}
-                              placeholder={
-                                isSheetReady
-                                  ? '병원명, Core SN 또는 Cache License ID 검색'
-                                  : '시트 데이터를 불러오는 중입니다. 잠시만 기다려주세요...'
-                              }
-                              className="w-full pl-10 pr-9 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
-                            />
-                            {item.searchQuery && (
-                              <button
-                                type="button"
-                                title="검색 및 자동입력 초기화"
-                                onClick={() => clearItemAutoFill(item.uid, true)}
-                                className="absolute right-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
-                              >
-                                <X className="w-4 h-4" />
-                              </button>
-                            )}
-                          </div>
-
-                          {item.showSuggestions && filteredRows.length > 0 && (
-                            <ul className="absolute z-10 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-60 overflow-y-auto">
-                              {filteredRows.map((row, idx) => {
-                                const hasIris = !!getIrisDriveUrl(row);
-                                return (
-                                  <li key={idx}>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleSelectRow(item.uid, item.product, row)}
-                                      className="w-full text-left px-4 py-2.5 hover:bg-blue-50 text-sm border-b last:border-b-0 border-slate-100 flex items-center justify-between gap-2"
-                                    >
-                                      <div>
-                                        <div className="font-semibold text-slate-900">
-                                          {row.endCustomer}
-                                        </div>
-                                        <div className="text-xs text-slate-500">
-                                          Core SN: {row.coreSn || '-'} · Cache ID:{' '}
-                                          {row.cacheLicenseId || '-'}
-                                        </div>
-                                      </div>
-                                      <span
-                                        className={`shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                                          hasIris
-                                            ? 'bg-emerald-100 text-emerald-800'
-                                            : 'bg-amber-100 text-amber-800'
-                                        }`}
-                                      >
-                                        {hasIris ? 'IRIS 발급완료' : '미발급 (신청가능)'}
-                                      </span>
-                                    </button>
-                                  </li>
-                                );
-                              })}
-                            </ul>
-                          )}
-                        </div>
+                        <AutocompleteSearchInput
+                          value={item.searchQuery}
+                          onChangeValue={(nextVal) =>
+                            updateItem(item.uid, { searchQuery: nextVal })
+                          }
+                          isSelected={Boolean(item.selectedRow || item.isAutoFilled)}
+                          onClearSelection={() => clearItemAutoFill(item.uid, false)}
+                          onClearAll={() => clearItemAutoFill(item.uid, true)}
+                          suggestions={filteredRows}
+                          dropdownMaxHeight="max-h-60"
+                          placeholder={
+                            isSheetReady
+                              ? '병원명, Core SN 또는 Cache License ID 검색'
+                              : '시트 데이터를 불러오는 중입니다. 잠시만 기다려주세요...'
+                          }
+                          onSelectSuggestion={(row) =>
+                            handleSelectRow(item.uid, item.product, row)
+                          }
+                          renderSuggestion={(row) => {
+                            const hasIris = !!getIrisDriveUrl(row);
+                            return (
+                              <div className="px-4 py-2.5 hover:bg-blue-50 text-sm flex items-center justify-between gap-2">
+                                <div>
+                                  <div className="font-semibold text-slate-900">
+                                    {row.endCustomer}
+                                  </div>
+                                  <div className="text-xs text-slate-500">
+                                    Core SN: {row.coreSn || '-'} · Cache ID:{' '}
+                                    {row.cacheLicenseId || '-'}
+                                  </div>
+                                </div>
+                                <span
+                                  className={`shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                                    hasIris
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : 'bg-amber-100 text-amber-800'
+                                  }`}
+                                >
+                                  {hasIris ? 'IRIS 발급완료' : '미발급 (신청가능)'}
+                                </span>
+                              </div>
+                            );
+                          }}
+                        />
                       </div>
                     )}
 

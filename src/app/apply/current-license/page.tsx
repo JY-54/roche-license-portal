@@ -3,7 +3,6 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { PRODUCT_RULES } from '@/lib/constants';
-import { fetchJsonp } from '@/lib/jsonp';
 import { calculateExpectedReceiptInfo } from '@/lib/schedule';
 import {
   DataReadyBadge,
@@ -12,19 +11,20 @@ import {
   FormFooterContact,
   SubmitSuccessView,
   FinalSubmitSection,
+  AutocompleteSearchInput,
+  ProductButtonGrid,
 } from '@/components/FormCommon';
 import {
   validateRocheEmail,
   consumeReapplyPrefillData,
   submitToAppsScript,
+  useAppsScriptSheet,
 } from '@/lib/apply-helpers';
 import {
-  Search,
   ExternalLink,
   FileKey2,
   ArrowUpRight,
   Info,
-  X,
 } from 'lucide-react';
 
 type TargetProduct = 'nLO' | 'nPLH';
@@ -43,12 +43,10 @@ interface IrisSheetRow {
 export default function CurrentLicenseRequestPage() {
   const router = useRouter();
   const [step, setStep] = useState<'search' | 'cache_confirm' | 'submitted'>('search');
+  const { rows: sheetRows, isReady: isSheetReady } = useAppsScriptSheet<IrisSheetRow>('iris_sheet');
 
   const [product, setProduct] = useState<TargetProduct | ''>('');
-  const [sheetRows, setSheetRows] = useState<IrisSheetRow[]>([]);
-  const [isSheetReady, setIsSheetReady] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [showSuggestions, setShowSuggestions] = useState(false);
   const [selectedRow, setSelectedRow] = useState<IrisSheetRow | null>(null);
 
   const [reapplyBanner, setReapplyBanner] = useState('');
@@ -64,20 +62,6 @@ export default function CurrentLicenseRequestPage() {
   const [requesterEmail, setRequesterEmail] = useState('');
   const [emailError, setEmailError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  useEffect(() => {
-    const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
-    const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
-    if (!url) return;
-
-    setIsSheetReady(false);
-    fetchJsonp<{ rows?: IrisSheetRow[] }>(`${url}?type=iris_sheet&token=${token}`)
-      .then((res) => {
-        if (res.rows) setSheetRows(res.rows);
-      })
-      .catch(() => {})
-      .finally(() => setIsSheetReady(true));
-  }, []);
 
   useEffect(() => {
     const saved = consumeReapplyPrefillData();
@@ -98,7 +82,6 @@ export default function CurrentLicenseRequestPage() {
     }
 
     setSearchQuery(saved.customer_name || saved.customer_code || '');
-    setShowSuggestions(true);
     setReapplyBanner(
       `기존 처리완료 건 [${saved.product_name || '-'}] ${saved.customer_name || ''} 정보를 불러왔습니다. 아래 검색 결과에서 해당 고객을 확인·선택해주세요.`
     );
@@ -117,7 +100,6 @@ export default function CurrentLicenseRequestPage() {
     if (found) {
       setSelectedRow(found);
       setSearchQuery(`${found.endCustomer} | ${found.coreSn} | ${found.cacheLicenseId}`);
-      setShowSuggestions(false);
     }
     setPendingReapply(null);
   }, [isSheetReady, pendingReapply, sheetRows]);
@@ -148,7 +130,6 @@ export default function CurrentLicenseRequestPage() {
     setEmailError('');
     if (clearSearchInput) {
       setSearchQuery('');
-      setShowSuggestions(false);
     }
   };
 
@@ -160,7 +141,6 @@ export default function CurrentLicenseRequestPage() {
   const handleSelectRow = (row: IrisSheetRow) => {
     setSelectedRow(row);
     setSearchQuery(`${row.endCustomer} | ${row.coreSn} | ${row.cacheLicenseId}`);
-    setShowSuggestions(false);
     setStep('search');
     setComment('');
     setIsUrgent(false);
@@ -276,25 +256,21 @@ export default function CurrentLicenseRequestPage() {
               <label className="block text-sm font-semibold text-slate-800 mb-2">
                 1. 제품 선택 <span className="text-red-500">*</span>
               </label>
-              <div className="grid grid-cols-2 gap-3">
-                {(['nLO', 'nPLH'] as TargetProduct[]).map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => handleProductSelect(p)}
-                    className={`py-3 px-4 rounded-xl text-sm font-bold border transition cursor-pointer ${
-                      product === p
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                        : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                    }`}
-                  >
+              <ProductButtonGrid
+                products={['nLO', 'nPLH'] as TargetProduct[]}
+                selectedProduct={product}
+                onSelect={handleProductSelect}
+                gridClassName="grid-cols-2 gap-3"
+                buttonClassName="py-3 px-4 rounded-xl text-sm font-bold"
+                renderLabel={(p) => (
+                  <>
                     {p}{' '}
                     <span className="font-normal text-xs opacity-85">
                       ({PRODUCT_RULES[p].division})
                     </span>
-                  </button>
-                ))}
-              </div>
+                  </>
+                )}
+              />
             </div>
 
             {/* 2. 시트 통합 검색 */}
@@ -310,75 +286,48 @@ export default function CurrentLicenseRequestPage() {
                   검색 후 아래 추천 목록에서 해당 병원을 클릭해주세요.
                 </p>
 
-                <div className="relative">
-                  <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onFocus={() => setShowSuggestions(true)}
-                    onChange={(e) => {
-                      const nextVal = e.target.value;
-                      if (selectedRow || pendingReapply || step !== 'search') {
-                        clearSelectedRow(false);
-                      }
-                      setSearchQuery(nextVal);
-                      setShowSuggestions(true);
-                    }}
-                    placeholder={
-                      isSheetReady
-                        ? '고객명, Core SN 또는 Cache License ID 입력...'
-                        : '데이터를 불러오는 중입니다. 잠시만 기다려주세요...'
-                    }
-                    className="w-full pl-10 pr-9 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                  {searchQuery && (
-                    <button
-                      type="button"
-                      title="검색 및 선택 초기화"
-                      onClick={() => clearSelectedRow(true)}
-                      className="absolute right-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+                <AutocompleteSearchInput
+                  value={searchQuery}
+                  onChangeValue={setSearchQuery}
+                  isSelected={Boolean(selectedRow || pendingReapply || step !== 'search')}
+                  onClearSelection={() => clearSelectedRow(false)}
+                  onClearAll={() => clearSelectedRow(true)}
+                  suggestions={filteredSuggestions}
+                  dropdownZIndex="z-20"
+                  dropdownMaxHeight="max-h-64"
+                  placeholder={
+                    isSheetReady
+                      ? '고객명, Core SN 또는 Cache License ID 입력...'
+                      : '데이터를 불러오는 중입니다. 잠시만 기다려주세요...'
+                  }
+                  onSelectSuggestion={handleSelectRow}
+                  renderSuggestion={(row) => (
+                    <div className="px-4 py-3 hover:bg-blue-50 text-sm transition">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-900">
+                          {row.endCustomer || '(고객명 없음)'}{' '}
+                          <span className="text-slate-400 mx-1">|</span>
+                          <span className="text-blue-700 font-mono">
+                            {row.coreSn || '-'}
+                          </span>
+                          <span className="text-slate-400 mx-1">|</span>
+                          <span className="text-indigo-700 font-mono">
+                            {row.cacheLicenseId || '-'}
+                          </span>
+                        </span>
+                        {row.irisUrl ? (
+                          <span className="shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                            IRIS 링크 보유
+                          </span>
+                        ) : (
+                          <span className="shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                            Cache 버전
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   )}
-
-                  {showSuggestions && filteredSuggestions.length > 0 && (
-                    <ul className="absolute z-20 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-64 overflow-y-auto">
-                      {filteredSuggestions.map((row, idx) => (
-                        <li key={idx}>
-                          <button
-                            type="button"
-                            onClick={() => handleSelectRow(row)}
-                            className="w-full text-left px-4 py-3 hover:bg-blue-50 text-sm border-b last:border-b-0 border-slate-100 transition"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-semibold text-slate-900">
-                                {row.endCustomer || '(고객명 없음)'}{' '}
-                                <span className="text-slate-400 mx-1">|</span>
-                                <span className="text-blue-700 font-mono">
-                                  {row.coreSn || '-'}
-                                </span>
-                                <span className="text-slate-400 mx-1">|</span>
-                                <span className="text-indigo-700 font-mono">
-                                  {row.cacheLicenseId || '-'}
-                                </span>
-                              </span>
-                              {row.irisUrl ? (
-                                <span className="shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
-                                  IRIS 링크 보유
-                                </span>
-                              ) : (
-                                <span className="shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                                  Cache 버전
-                                </span>
-                              )}
-                            </div>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
+                />
               </div>
             )}
 

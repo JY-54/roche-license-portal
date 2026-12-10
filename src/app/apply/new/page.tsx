@@ -4,11 +4,12 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   PRODUCTS,
   PRODUCT_RULES,
+  PRODUCT_SIZE_OPTIONS,
   ProductType,
 } from '@/lib/constants';
 import { fetchMondayItems, type MondayItemParsed } from '@/lib/monday';
 import { fetchCustomerSheetData, type SheetRowParsed } from '@/lib/google-sheets';
-import { Search, ArrowLeft, X } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { calculateExpectedReceiptInfo } from '@/lib/schedule';
 import {
   DataReadyBadge,
@@ -18,20 +19,15 @@ import {
   SubmitSuccessView,
   OptionChipSelector,
   FinalSubmitSection,
+  AutocompleteSearchInput,
+  ProductButtonGrid,
+  CustomerBasicFieldsGrid,
 } from '@/components/FormCommon';
 import {
   validateRocheEmail,
   consumeReapplyPrefillData,
   submitToAppsScript,
 } from '@/lib/apply-helpers';
-
-const PRODUCT_SIZE_OPTIONS: Record<string, string[]> = {
-  nLO: ['S', 'M'],
-  nPO: ['XS', 'S'],
-  nPLH: ['XS', 'S', 'M'],
-  nQP: ['Plus'],
-  nA: ['Intermediate'],
-};
 
 const NDP_SUB_PRODUCT_OPTIONS = [
   { name: 'Ki-67 (30-9) IA ALGO BREAST SMP', code: '9679022001' },
@@ -57,7 +53,6 @@ function matchesSelectedProduct(systemValue: string, selectedProduct: ProductTyp
 
   const raw = String(systemValue || '').trim().toLowerCase();
   if (!raw) return false;
-
   if (raw.includes(matcher.full)) return true;
 
   const shortRegex = new RegExp(`(^|[^a-z0-9])${matcher.short}([^a-z0-9]|$)`, 'i');
@@ -103,7 +98,6 @@ export default function NewLicenseApplyPage() {
   const [desiredDate, setDesiredDate] = useState('');
 
   const [sheetUnifiedSearch, setSheetUnifiedSearch] = useState('');
-  const [showSheetSuggestions, setShowSheetSuggestions] = useState(false);
   const [isSheetAutoFilled, setIsSheetAutoFilled] = useState(false);
 
   const [mondayCustSearch, setMondayCustSearch] = useState('');
@@ -118,7 +112,6 @@ export default function NewLicenseApplyPage() {
 
   const todayDate = new Date().toISOString().split('T')[0];
 
-  // nDP 선택된 세부 제품명 & 제품번호 자동 계산
   const resolvedNdpSubProductName = useMemo(() => {
     if (product !== 'nDP') return '';
     const names = [...selectedNdpSubProducts];
@@ -232,14 +225,11 @@ export default function NewLicenseApplyPage() {
     setProductCode(PRODUCT_RULES[product].defaultCode);
   }, [product]);
 
-  // nDP 세부 제품 체크 상태 변경 시 productCode 자동 동기화
   useEffect(() => {
     if (product !== 'nDP') return;
-    if (hasAnyNdpSubSelection) {
-      setProductCode(resolvedNdpProductCode);
-    } else {
-      setProductCode(PRODUCT_RULES.nDP.defaultCode);
-    }
+    setProductCode(
+      hasAnyNdpSubSelection ? resolvedNdpProductCode : PRODUCT_RULES.nDP.defaultCode
+    );
   }, [product, hasAnyNdpSubSelection, resolvedNdpProductCode]);
 
   useEffect(() => {
@@ -287,15 +277,29 @@ export default function NewLicenseApplyPage() {
     return Array.from(uniqueMap.values());
   }, [sheetUnifiedSearch, sheetRows]);
 
-  const productFilteredMondayItems = useMemo(() => {
-    return mondayItems.filter((item) => matchesSelectedProduct(item.productName ?? '', product));
-  }, [mondayItems, product]);
+  const productFilteredMondayItems = useMemo(
+    () => mondayItems.filter((item) => matchesSelectedProduct(item.productName ?? '', product)),
+    [mondayItems, product]
+  );
 
-  const handleEnglishNameChange = (val: string) => {
-    setEnglishCustomerName(val.replace(/[^a-zA-Z0-9\s]/g, ''));
-  };
+  const matchedMondayCustItems = useMemo(() => {
+    const q = mondayCustSearch.trim().toLowerCase();
+    if (!q) return [];
+    return productFilteredMondayItems.filter(
+      (i) =>
+        (i.customerNameKo || '').toLowerCase().includes(q) ||
+        (i.customerNameEn || '').toLowerCase().includes(q)
+    );
+  }, [mondayCustSearch, productFilteredMondayItems]);
 
-  // 먼데이 자동완성 선택 해제 시 자동 채워진 모든 항목 초기화
+  const matchedMondayDistItems = useMemo(() => {
+    const q = mondayDistSearch.trim().toLowerCase();
+    if (!q) return [];
+    return productFilteredMondayItems.filter((i) =>
+      (i.distributorName || '').toLowerCase().includes(q)
+    );
+  }, [mondayDistSearch, productFilteredMondayItems]);
+
   const clearMondayAutoFill = (clearSearchBoxes = false) => {
     setSelectedMondayItemId(null);
     setCustomerName('');
@@ -341,16 +345,13 @@ export default function NewLicenseApplyPage() {
       setIsCustomSize(opts.length > 0 && !opts.includes(trimmedSize));
     }
 
-    if (product === 'nDP') {
-      setEnglishCustomerName(
-        item.customerNameEn ? item.customerNameEn.replace(/[^a-zA-Z0-9\s]/g, '') : ''
-      );
-    } else {
-      setEnglishCustomerName('');
-    }
+    setEnglishCustomerName(
+      product === 'nDP' && item.customerNameEn
+        ? item.customerNameEn.replace(/[^a-zA-Z0-9\s]/g, '')
+        : ''
+    );
   };
 
-  // 시트 통합검색 선택 해제 시 자동 채워진 모든 항목 초기화
   const clearSheetAutoFill = (clearSearchInput = false) => {
     setIsSheetAutoFilled(false);
     setCustomerName('');
@@ -359,7 +360,6 @@ export default function NewLicenseApplyPage() {
     setDistributorCode('');
     if (clearSearchInput) {
       setSheetUnifiedSearch('');
-      setShowSheetSuggestions(false);
     }
   };
 
@@ -370,7 +370,6 @@ export default function NewLicenseApplyPage() {
     setDistributorCode(row.distributorCode);
     setSheetUnifiedSearch(`${row.customerName} | ${row.distributorName}`);
     setIsSheetAutoFilled(true);
-    setShowSheetSuggestions(false);
   };
 
   const handleProceedToSummary = () => {
@@ -611,22 +610,11 @@ export default function NewLicenseApplyPage() {
           <label className="block text-sm font-bold text-slate-800 mb-2">
             Step 1. 제품 선택 <span className="text-red-500">*</span>
           </label>
-          <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
-            {PRODUCTS.map((p) => (
-              <button
-                key={p}
-                type="button"
-                onClick={() => setProduct(p)}
-                className={`py-2.5 rounded-lg text-sm font-semibold border transition cursor-pointer ${
-                  product === p
-                    ? 'bg-blue-600 text-white border-blue-600'
-                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                }`}
-              >
-                {p}
-              </button>
-            ))}
-          </div>
+          <ProductButtonGrid
+            products={PRODUCTS}
+            selectedProduct={product}
+            onSelect={setProduct}
+          />
         </section>
 
         {product === 'nDP' && (
@@ -863,125 +851,65 @@ export default function NewLicenseApplyPage() {
               <DataReadyBadge isReady={!loadingData && mondayLoaded} />
             </div>
 
-            <div className="relative">
+            <div>
               <label className="block text-sm font-semibold text-slate-800 mb-1">
                 고객명 검색 (한국어 기준) <span className="text-red-500">*</span>
               </label>
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-                <input
-                  type="text"
-                  placeholder={
-                    !loadingData && mondayLoaded
-                      ? `${product || '선택 제품'} 병원/고객명을 입력하세요`
-                      : '데이터를 불러오는 중입니다. 잠시만 기다려주세요...'
-                  }
-                  value={mondayCustSearch}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    if (selectedMondayItemId) {
-                      clearMondayAutoFill(false);
-                      setMondayDistSearch('');
-                    }
-                    setMondayCustSearch(nextVal);
-                  }}
-                  className="w-full pl-9 pr-9 py-2 border border-slate-300 rounded-lg text-sm"
-                />
-                {mondayCustSearch && (
-                  <button
-                    type="button"
-                    title="검색 및 자동입력 초기화"
-                    onClick={() => clearMondayAutoFill(true)}
-                    className="absolute right-2.5 top-2.5 p-0.5 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+              <AutocompleteSearchInput
+                value={mondayCustSearch}
+                onChangeValue={setMondayCustSearch}
+                isSelected={!!selectedMondayItemId}
+                onClearSelection={() => {
+                  clearMondayAutoFill(false);
+                  setMondayDistSearch('');
+                }}
+                onClearAll={() => clearMondayAutoFill(true)}
+                suggestions={matchedMondayCustItems}
+                onSelectSuggestion={selectMondayItem}
+                placeholder={
+                  !loadingData && mondayLoaded
+                    ? `${product || '선택 제품'} 병원/고객명을 입력하세요`
+                    : '데이터를 불러오는 중입니다. 잠시만 기다려주세요...'
+                }
+                emptyMessage={`일치하는 ${product} Pending 항목이 없습니다.`}
+                dropdownPosition="static"
+                dropdownMaxHeight="max-h-48"
+                inputClassName="py-2 rounded-lg"
+                renderSuggestion={(item) => (
+                  <div className="px-4 py-2.5 text-sm hover:bg-blue-50">
+                    {item.customerNameKo} | {item.distributorName} | {item.productName}
+                  </div>
                 )}
-              </div>
-              {mondayCustSearch && !selectedMondayItemId && (() => {
-                const q = mondayCustSearch.trim().toLowerCase();
-                const matched = productFilteredMondayItems.filter(
-                  (i) =>
-                    (i.customerNameKo || '').toLowerCase().includes(q) ||
-                    (i.customerNameEn || '').toLowerCase().includes(q)
-                );
-                return (
-                  <ul className="mt-1 border border-slate-200 rounded-lg bg-white shadow-md max-h-48 overflow-y-auto divide-y">
-                    {matched.length === 0 ? (
-                      <li className="px-4 py-2.5 text-xs text-slate-500">
-                        일치하는 {product} Pending 항목이 없습니다.
-                      </li>
-                    ) : (
-                      matched.map((item) => (
-                        <li
-                          key={item.id}
-                          onClick={() => selectMondayItem(item)}
-                          className="px-4 py-2.5 text-sm hover:bg-blue-50 cursor-pointer"
-                        >
-                          {item.customerNameKo} | {item.distributorName} | {item.productName}
-                        </li>
-                      ))
-                    )}
-                  </ul>
-                );
-              })()}
+              />
             </div>
 
-            <div className="relative">
+            <div>
               <label className="block text-sm font-semibold text-slate-800 mb-1">
                 대리점명 검색 <span className="text-red-500">*</span>
               </label>
-              <div className="relative">
-                <input
-                  type="text"
-                  placeholder={`${product || '선택 제품'} 대리점명을 입력하세요`}
-                  value={mondayDistSearch}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    if (selectedMondayItemId) {
-                      clearMondayAutoFill(false);
-                      setMondayCustSearch('');
-                    }
-                    setMondayDistSearch(nextVal);
-                  }}
-                  className="w-full px-3.5 pr-9 py-2 border border-slate-300 rounded-lg text-sm"
-                />
-                {mondayDistSearch && (
-                  <button
-                    type="button"
-                    title="검색 및 자동입력 초기화"
-                    onClick={() => clearMondayAutoFill(true)}
-                    className="absolute right-2.5 top-2.5 p-0.5 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+              <AutocompleteSearchInput
+                showSearchIcon={false}
+                value={mondayDistSearch}
+                onChangeValue={setMondayDistSearch}
+                isSelected={!!selectedMondayItemId}
+                onClearSelection={() => {
+                  clearMondayAutoFill(false);
+                  setMondayCustSearch('');
+                }}
+                onClearAll={() => clearMondayAutoFill(true)}
+                suggestions={matchedMondayDistItems}
+                onSelectSuggestion={selectMondayItem}
+                placeholder={`${product || '선택 제품'} 대리점명을 입력하세요`}
+                emptyMessage={`일치하는 ${product} Pending 항목이 없습니다.`}
+                dropdownPosition="static"
+                dropdownMaxHeight="max-h-48"
+                inputClassName="py-2 rounded-lg"
+                renderSuggestion={(item) => (
+                  <div className="px-4 py-2.5 text-sm hover:bg-blue-50">
+                    {item.distributorName} | {item.customerNameKo} | {item.productName}
+                  </div>
                 )}
-              </div>
-              {mondayDistSearch && !selectedMondayItemId && (() => {
-                const q = mondayDistSearch.trim().toLowerCase();
-                const matched = productFilteredMondayItems.filter((i) =>
-                  (i.distributorName || '').toLowerCase().includes(q)
-                );
-                return (
-                  <ul className="mt-1 border border-slate-200 rounded-lg bg-white shadow-md max-h-48 overflow-y-auto divide-y">
-                    {matched.length === 0 ? (
-                      <li className="px-4 py-2.5 text-xs text-slate-500">
-                        일치하는 {product} Pending 항목이 없습니다.
-                      </li>
-                    ) : (
-                      matched.map((item) => (
-                        <li
-                          key={item.id}
-                          onClick={() => selectMondayItem(item)}
-                          className="px-4 py-2.5 text-sm hover:bg-blue-50 cursor-pointer"
-                        >
-                          {item.distributorName} | {item.customerNameKo} | {item.productName}
-                        </li>
-                      ))
-                    )}
-                  </ul>
-                );
-              })()}
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200 text-sm">
@@ -1054,7 +982,9 @@ export default function NewLicenseApplyPage() {
                 <input
                   type="text"
                   value={englishCustomerName}
-                  onChange={(e) => handleEnglishNameChange(e.target.value)}
+                  onChange={(e) =>
+                    setEnglishCustomerName(e.target.value.replace(/[^a-zA-Z0-9\s]/g, ''))
+                  }
                   className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm"
                 />
               </div>
@@ -1072,115 +1002,49 @@ export default function NewLicenseApplyPage() {
               <DataReadyBadge isReady={!loadingData && sheetLoaded} />
             </div>
 
-            <div className="relative">
+            <div>
               <label className="block text-sm font-semibold text-slate-800 mb-1">
                 고객명 / 대리점명 통합 검색 <span className="text-red-500">*</span>
               </label>
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                <input
-                  type="text"
-                  placeholder={
-                    !loadingData && sheetLoaded
-                      ? '고객명 또는 대리점명을 입력하세요 (예: 서울대학교병원, 세브란스 등)'
-                      : '데이터를 불러오는 중입니다. 잠시만 기다려주세요...'
-                  }
-                  value={sheetUnifiedSearch}
-                  onFocus={() => setShowSheetSuggestions(true)}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    if (isSheetAutoFilled) {
-                      clearSheetAutoFill(false);
-                    }
-                    setSheetUnifiedSearch(nextVal);
-                    setShowSheetSuggestions(true);
-                  }}
-                  className="w-full pl-10 pr-9 py-2.5 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-                {sheetUnifiedSearch && (
-                  <button
-                    type="button"
-                    title="검색 및 자동입력 초기화"
-                    onClick={() => clearSheetAutoFill(true)}
-                    className="absolute right-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
+              <AutocompleteSearchInput
+                value={sheetUnifiedSearch}
+                onChangeValue={setSheetUnifiedSearch}
+                isSelected={isSheetAutoFilled}
+                onClearSelection={() => clearSheetAutoFill(false)}
+                onClearAll={() => clearSheetAutoFill(true)}
+                suggestions={filteredSheetRows}
+                onSelectSuggestion={selectSheetRowUnified}
+                placeholder={
+                  !loadingData && sheetLoaded
+                    ? '고객명 또는 대리점명을 입력하세요 (예: 서울대학교병원, 세브란스 등)'
+                    : '데이터를 불러오는 중입니다. 잠시만 기다려주세요...'
+                }
+                renderSuggestion={(row) => (
+                  <div className="px-4 py-2.5 text-sm hover:bg-blue-50">
+                    <div className="font-semibold text-slate-900">
+                      {row.customerName}{' '}
+                      <span className="text-slate-400 font-normal">|</span>{' '}
+                      <span className="text-blue-700">{row.distributorName}</span>
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5">
+                      고객번호: {row.customerCode} · 대리점번호: {row.distributorCode}
+                    </div>
+                  </div>
                 )}
-              </div>
-
-              {showSheetSuggestions && filteredSheetRows.length > 0 && (
-                <ul className="absolute z-10 w-full mt-1 border border-slate-200 rounded-xl bg-white shadow-lg max-h-56 overflow-y-auto divide-y divide-slate-100">
-                  {filteredSheetRows.map((row, idx) => (
-                    <li
-                      key={idx}
-                      onClick={() => selectSheetRowUnified(row)}
-                      className="px-4 py-2.5 text-sm hover:bg-blue-50 cursor-pointer"
-                    >
-                      <div className="font-semibold text-slate-900">
-                        {row.customerName}{' '}
-                        <span className="text-slate-400 font-normal">|</span>{' '}
-                        <span className="text-blue-700">{row.distributorName}</span>
-                      </div>
-                      <div className="text-xs text-slate-500 mt-0.5">
-                        고객번호: {row.customerCode} · 대리점번호: {row.distributorCode}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              />
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200">
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  고객명 <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={customerName}
-                  onChange={(e) => setCustomerName(e.target.value)}
-                  placeholder="통합 검색 선택 시 자동완성"
-                  className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-lg text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  고객번호 <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={customerCode}
-                  onChange={(e) => setCustomerCode(e.target.value)}
-                  placeholder="통합 검색 선택 시 자동완성"
-                  className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-lg text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  대리점명 <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={distributorName}
-                  onChange={(e) => setDistributorName(e.target.value)}
-                  placeholder="통합 검색 선택 시 자동완성"
-                  className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-lg text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">
-                  대리점번호 <span className="text-red-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={distributorCode}
-                  onChange={(e) => setDistributorCode(e.target.value)}
-                  placeholder="통합 검색 선택 시 자동완성"
-                  className="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-lg text-sm"
-                />
-              </div>
-            </div>
+            <CustomerBasicFieldsGrid
+              withCardWrapper
+              customerName={customerName}
+              onCustomerNameChange={setCustomerName}
+              customerCode={customerCode}
+              onCustomerCodeChange={setCustomerCode}
+              distributorName={distributorName}
+              onDistributorNameChange={setDistributorName}
+              distributorCode={distributorCode}
+              onDistributorCodeChange={setDistributorCode}
+            />
 
             <div>
               <label className="block text-sm font-semibold text-slate-800 mb-1">
@@ -1227,7 +1091,9 @@ export default function NewLicenseApplyPage() {
                   type="text"
                   placeholder="예: Asan Medical Center"
                   value={englishCustomerName}
-                  onChange={(e) => handleEnglishNameChange(e.target.value)}
+                  onChange={(e) =>
+                    setEnglishCustomerName(e.target.value.replace(/[^a-zA-Z0-9\s]/g, ''))
+                  }
                   className="w-full px-3.5 py-2 border border-slate-300 rounded-lg text-sm"
                 />
               </div>

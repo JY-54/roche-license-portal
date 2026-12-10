@@ -38,6 +38,14 @@ export const PRODUCT_RULES: Record<
   nA: { division: 'CL&P', defaultCode: '9954309001', requiresSize: true },
 };
 
+export const PRODUCT_SIZE_OPTIONS: Record<string, string[]> = {
+  nLO: ['S', 'M'],
+  nPO: ['XS', 'S'],
+  nPLH: ['XS', 'S', 'M'],
+  nQP: ['Plus'],
+  nA: ['Intermediate'],
+};
+
 export const REQUEST_TYPES = [
   {
     id: 1,

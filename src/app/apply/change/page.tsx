@@ -4,9 +4,9 @@ import { useState, useEffect, useMemo } from 'react';
 import {
   PRODUCTS,
   PRODUCT_RULES,
+  PRODUCT_SIZE_OPTIONS,
   type ProductType,
 } from '@/lib/constants';
-import { fetchJsonp } from '@/lib/jsonp';
 import { calculateExpectedReceiptInfo } from '@/lib/schedule';
 import {
   DataReadyBadge,
@@ -16,18 +16,20 @@ import {
   SubmitSuccessView,
   OptionChipSelector,
   FinalSubmitSection,
+  AutocompleteSearchInput,
+  ProductButtonGrid,
+  CustomerBasicFieldsGrid,
 } from '@/components/FormCommon';
 import {
   validateRocheEmail,
   consumeReapplyPrefillData,
   submitToAppsScript,
+  useAppsScriptSheet,
 } from '@/lib/apply-helpers';
 import {
   AlertCircle,
-  Search,
   FileEdit,
   ShieldAlert,
-  X,
 } from 'lucide-react';
 
 interface SheetRow {
@@ -54,16 +56,9 @@ const NDP_FIELDS: { key: NdpFieldKey; label: string }[] = [
   { key: 'version', label: '버전' },
 ];
 
-const PRODUCT_SIZE_OPTIONS: Record<string, string[]> = {
-  nLO: ['S', 'M'],
-  nPO: ['XS', 'S'],
-  nPLH: ['XS', 'S', 'M'],
-  nQP: ['Plus'],
-  nA: ['Intermediate'],
-};
-
 export default function ChangeLicensePage() {
   const [step, setStep] = useState<'form' | 'confirm' | 'submitted'>('form');
+  const { rows: sheetRows, isReady: isSheetReady } = useAppsScriptSheet<SheetRow>('sheets');
 
   const [product, setProduct] = useState<ProductType | ''>('');
   const [customerSearch, setCustomerSearch] = useState('');
@@ -71,9 +66,6 @@ export default function ChangeLicensePage() {
   const [customerName, setCustomerName] = useState('');
   const [distributorCode, setDistributorCode] = useState('');
   const [distributorName, setDistributorName] = useState('');
-  const [sheetRows, setSheetRows] = useState<SheetRow[]>([]);
-  const [isSheetReady, setIsSheetReady] = useState(false);
-  const [showSuggestions, setShowSuggestions] = useState(false);
   const [isCustomerAutoFilled, setIsCustomerAutoFilled] = useState(false);
 
   const [selectedFields, setSelectedFields] = useState<Record<string, boolean>>({});
@@ -99,19 +91,6 @@ export default function ChangeLicensePage() {
 
   const isNdp = product === 'nDP';
   const supportsServerCores = product === 'nLO' || product === 'nPLH';
-
-  useEffect(() => {
-    const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
-    const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
-    if (!url) return;
-    setIsSheetReady(false);
-    fetchJsonp<{ rows?: SheetRow[] }>(`${url}?type=sheets&token=${token}`)
-      .then((res) => {
-        if (res.rows) setSheetRows(res.rows);
-      })
-      .catch(() => {})
-      .finally(() => setIsSheetReady(true));
-  }, []);
 
   useEffect(() => {
     const saved = consumeReapplyPrefillData();
@@ -157,7 +136,6 @@ export default function ChangeLicensePage() {
     setDistributorCode('');
     if (clearSearchInput) {
       setCustomerSearch('');
-      setShowSuggestions(false);
     }
   };
 
@@ -369,22 +347,12 @@ export default function ChangeLicensePage() {
                 <label className="block text-sm font-semibold text-slate-800 mb-2">
                   1. 대상 제품 선택 <span className="text-red-500">*</span>
                 </label>
-                <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
-                  {PRODUCTS.map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => handleProductChange(p)}
-                      className={`py-2.5 px-3 rounded-xl text-sm font-semibold border transition cursor-pointer ${
-                        product === p
-                          ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
-                          : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
-                      }`}
-                    >
-                      {p}
-                    </button>
-                  ))}
-                </div>
+                <ProductButtonGrid
+                  products={PRODUCTS}
+                  selectedProduct={product}
+                  onSelect={handleProductChange}
+                  buttonClassName="py-2.5 px-3 rounded-xl text-sm font-semibold"
+                />
                 {isNdp && (
                   <p className="mt-2 text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 rounded-lg px-3 py-2">
                     <b>nDP 전용 양식</b>이 적용되었습니다. 변경 항목 입력 후 하단의 고객명(영문), SMP number, 기존 nDP License Key, New License Duration (months)을 추가로 입력해주세요.
@@ -401,122 +369,67 @@ export default function ChangeLicensePage() {
                   <DataReadyBadge isReady={isSheetReady} />
                 </div>
 
-                <div className="relative mb-3">
-                  <div className="relative">
-                    <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-                    <input
-                      type="text"
-                      value={customerSearch}
-                      onFocus={() => setShowSuggestions(true)}
-                      onChange={(e) => {
-                        const nextVal = e.target.value;
-                        if (isCustomerAutoFilled) {
-                          clearCustomerAutoFill(false);
-                        }
-                        setCustomerSearch(nextVal);
-                        setShowSuggestions(true);
-                      }}
-                      placeholder={
-                        isSheetReady
-                          ? '병원명 또는 고객코드 검색 (선택 시 자동 입력)'
-                          : '데이터를 불러오는 중입니다. 잠시만 기다려주세요...'
-                      }
-                      className="w-full pl-10 pr-9 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                    {customerSearch && (
-                      <button
-                        type="button"
-                        title="검색 및 자동입력 초기화"
-                        onClick={() => clearCustomerAutoFill(true)}
-                        className="absolute right-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-700 rounded cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
+                <div className="mb-3">
+                  <AutocompleteSearchInput
+                    value={customerSearch}
+                    onChangeValue={setCustomerSearch}
+                    isSelected={isCustomerAutoFilled}
+                    onClearSelection={() => clearCustomerAutoFill(false)}
+                    onClearAll={() => clearCustomerAutoFill(true)}
+                    suggestions={filteredSuggestions}
+                    placeholder={
+                      isSheetReady
+                        ? '병원명 또는 고객코드 검색 (선택 시 자동 입력)'
+                        : '데이터를 불러오는 중입니다. 잠시만 기다려주세요...'
+                    }
+                    onSelectSuggestion={(row) => {
+                      setCustomerName(row.customerName);
+                      setCustomerCode(row.customerCode);
+                      setDistributorName(row.distributorName);
+                      setDistributorCode(row.distributorCode);
+                      setCustomerSearch(row.customerName);
+                      setIsCustomerAutoFilled(true);
+                    }}
+                    renderSuggestion={(row) => (
+                      <div className="px-4 py-2.5 hover:bg-blue-50 text-sm">
+                        <div className="font-semibold text-slate-900">
+                          {row.customerName}{' '}
+                          <span className="text-xs font-normal text-slate-500">
+                            ({row.customerCode})
+                          </span>
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          대리점: {row.distributorName} ({row.distributorCode})
+                        </div>
+                      </div>
                     )}
-                  </div>
-                  {showSuggestions && filteredSuggestions.length > 0 && (
-                    <ul className="absolute z-10 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-lg max-h-56 overflow-y-auto">
-                      {filteredSuggestions.map((row, idx) => (
-                        <li key={idx}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCustomerName(row.customerName);
-                              setCustomerCode(row.customerCode);
-                              setDistributorName(row.distributorName);
-                              setDistributorCode(row.distributorCode);
-                              setCustomerSearch(row.customerName);
-                              setIsCustomerAutoFilled(true);
-                              setShowSuggestions(false);
-                            }}
-                            className="w-full text-left px-4 py-2.5 hover:bg-blue-50 text-sm border-b last:border-b-0 border-slate-100"
-                          >
-                            <div className="font-semibold text-slate-900">
-                              {row.customerName}{' '}
-                              <span className="text-xs font-normal text-slate-500">
-                                ({row.customerCode})
-                              </span>
-                            </div>
-                            <div className="text-xs text-slate-500">
-                              대리점: {row.distributorName} ({row.distributorCode})
-                            </div>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                  />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      현재 등록 고객명 <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="예: 서울대학교병원"
-                      className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      고객 코드 <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={customerCode}
-                      onChange={(e) => setCustomerCode(e.target.value)}
-                      placeholder="예: 1234567"
-                      className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      대리점명 (선택)
-                    </label>
-                    <input
-                      type="text"
-                      value={distributorName}
-                      onChange={(e) => setDistributorName(e.target.value)}
-                      placeholder="대리점명"
-                      className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-600 mb-1">
-                      대리점 코드 (선택)
-                    </label>
-                    <input
-                      type="text"
-                      value={distributorCode}
-                      onChange={(e) => setDistributorCode(e.target.value)}
-                      placeholder="대리점 코드"
-                      className="w-full px-3.5 py-2 text-sm border border-slate-300 rounded-xl"
-                    />
-                  </div>
-                </div>
+                <CustomerBasicFieldsGrid
+                  inputRoundedClass="rounded-xl"
+                  distributorRequired={false}
+                  customerName={customerName}
+                  onCustomerNameChange={setCustomerName}
+                  customerCode={customerCode}
+                  onCustomerCodeChange={setCustomerCode}
+                  distributorName={distributorName}
+                  onDistributorNameChange={setDistributorName}
+                  distributorCode={distributorCode}
+                  onDistributorCodeChange={setDistributorCode}
+                  labels={{
+                    customerName: '현재 등록 고객명',
+                    customerCode: '고객 코드',
+                    distributorName: '대리점명',
+                    distributorCode: '대리점 코드',
+                  }}
+                  placeholders={{
+                    customerName: '예: 서울대학교병원',
+                    customerCode: '예: 1234567',
+                    distributorName: '대리점명',
+                    distributorCode: '대리점 코드',
+                  }}
+                />
               </div>
 
               {/* 3. 변경 항목 선택 및 기존/신규 입력 */}

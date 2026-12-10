@@ -1,3 +1,6 @@
+'use client';
+
+import { useState, useEffect } from 'react';
 import { ALLOWED_EMAIL_DOMAINS } from '@/lib/constants';
 import { fetchJsonp } from '@/lib/jsonp';
 import type { ReapplySourceItem } from '@/components/ReapplyModal';
@@ -62,4 +65,29 @@ export async function submitToAppsScript(
   }
 
   return { success: true, id: res.id };
+}
+
+/** 4. Apps Script 시트 데이터 조회 공통 훅 (change / upgrade / current-license 공용) */
+export function useAppsScriptSheet<T>(sheetType: string): {
+  rows: T[];
+  isReady: boolean;
+} {
+  const [rows, setRows] = useState<T[]>([]);
+  const [isReady, setIsReady] = useState(false);
+
+  useEffect(() => {
+    const url = process.env.NEXT_PUBLIC_APPS_SCRIPT_URL;
+    const token = process.env.NEXT_PUBLIC_APPS_SCRIPT_TOKEN;
+    if (!url) return;
+
+    setIsReady(false);
+    fetchJsonp<{ rows?: T[] }>(`${url}?type=${sheetType}&token=${token}`)
+      .then((res) => {
+        if (res.rows) setRows(res.rows);
+      })
+      .catch(() => {})
+      .finally(() => setIsReady(true));
+  }, [sheetType]);
+
+  return { rows, isReady };
 }
